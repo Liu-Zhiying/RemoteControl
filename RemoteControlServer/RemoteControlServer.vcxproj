@@ -131,10 +131,17 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Crc.cpp" />
+    <ClCompile Include="FileOperations.cpp" />
     <ClCompile Include="main.cpp" />
+    <ClCompile Include="Protocols.cpp" />
     <ClCompile Include="Sockets.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Crc.h" />
+    <ClInclude Include="DateTime.h" />
+    <ClInclude Include="FileOperations.h" />
+    <ClInclude Include="Protocols.h" />
     <ClInclude Include="Sockets.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

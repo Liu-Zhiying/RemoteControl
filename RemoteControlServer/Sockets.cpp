@@ -40,6 +40,7 @@ int ListenSocket::startListen(unsigned short port)
 		closesocket(listener);
 		return -3;
 	}
+
 	return 0;
 }
 

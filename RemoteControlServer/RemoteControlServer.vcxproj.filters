@@ -21,9 +21,30 @@
     <ClCompile Include="main.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="Protocols.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="Crc.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="FileOperations.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Sockets.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="Protocols.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="Crc.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="FileOperations.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="DateTime.h">
       <Filter>头文件</Filter>
     </ClInclude>
   </ItemGroup>

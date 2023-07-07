@@ -2,11 +2,18 @@
 // RemoteClientDlg.cpp: 实现文件
 //
 
-#include "pch.h"
 #include "framework.h"
 #include "RemoteClient.h"
 #include "RemoteClientDlg.h"
 #include "afxdialogex.h"
+#include "./Server Files/Protocols.h"
+
+#include <process.h>
+#include <ws2tcpip.h>
+#include <winsock.h>
+#include <winsock2.h>
+
+#pragma warning(disable : 4996)
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -54,6 +61,11 @@ CRemoteClientDlg::CRemoteClientDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_REMOTECLIENT_DIALOG, pParent)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
+	WSADATA data = {};
+	WSAStartup(MAKEWORD(2, 2), &data);
+	hThread = INVALID_HANDLE_VALUE;
+	iTimerId = -1;
+	result = NULL;
 }
 
 void CRemoteClientDlg::DoDataExchange(CDataExchange* pDX)
@@ -66,6 +78,7 @@ BEGIN_MESSAGE_MAP(CRemoteClientDlg, CDialogEx)
 	ON_WM_PAINT()
 	ON_WM_QUERYDRAGICON()
 	ON_BN_CLICKED(IDOK, &CRemoteClientDlg::OnBnClickedOk)
+	ON_WM_TIMER()
 END_MESSAGE_MAP()
 
 
@@ -163,5 +176,80 @@ HCURSOR CRemoteClientDlg::OnQueryDragIcon()
 void CRemoteClientDlg::OnBnClickedOk()
 {
 	// TODO: 在此添加控件通知处理程序代码
-	CDialogEx::OnOK();
+	unsigned __stdcall  queryThreadEntry(void*);
+
+	this->result = NULL;
+
+	hThread = (HANDLE)_beginthreadex(NULL, 0, queryThreadEntry, &result, 0, NULL);
+
+	if (hThread != INVALID_HANDLE_VALUE)
+		iTimerId = this->SetTimer(1, 500, NULL);
+
+	//CDialogEx::OnOK();
+}
+
+
+void CRemoteClientDlg::OnTimer(UINT_PTR nIDEvent)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	if (WaitForSingleObject(hThread, 0) == WAIT_OBJECT_0)
+		KillTimer(iTimerId);
+
+	FileListResult* result = (FileListResult*)this->result;
+
+	if (this->result != NULL)
+	{
+		for (FileInfo& fi : result->infos)
+			MessageBoxW(fi.cFileName, fi.cFileName, MB_OK);
+
+		delete result;
+		this->result = NULL;
+	}
+
+	CDialogEx::OnTimer(nIDEvent);
+}
+
+unsigned __stdcall  queryThreadEntry(void* param)
+{
+	Message msg;
+	MessageAsyncReaderHelper helper;
+	helper.initMessage(&msg);
+	
+	SOCKET clientSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+	if (clientSock == INVALID_SOCKET)
+		return 0;
+
+	sockaddr_in addr{};
+
+	addr.sin_family = AF_INET;
+	addr.sin_port = htons(9000);
+	addr.sin_addr.S_un.S_addr = inet_addr("127.0.0.1");
+
+	if (connect(clientSock, (sockaddr*)&addr, sizeof addr))
+	{
+		DWORD e = WSAGetLastError();
+		closesocket(clientSock);
+		return 0;
+	}
+
+	ReadWriteTask task;
+	int sendByteLen = 0;
+	do
+	{
+		task = helper.getNextReadTask();
+		sendByteLen = (int)recv(clientSock, (char*)task.dataStart, task.dataByteLen, 0);
+	} while (sendByteLen >= 0 && !helper.readTaskFeedback(sendByteLen, false));
+	if (sendByteLen < 0)
+		helper.readTaskFeedback(0, true);
+
+	if (helper.getFlags() & READWRITE_FLAG_FINISHED)
+	{
+		FileListResult* r = new FileListResult();
+		r->parseFromRawData(helper.getMessage()->getContentPtr(), helper.getMessage()->getContentByteLen());
+		*((void**)param) = (void*)r;
+	}
+
+	closesocket(clientSock);
+
+	return 0;
 }

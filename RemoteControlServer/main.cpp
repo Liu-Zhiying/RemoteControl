@@ -15,23 +15,29 @@ int main()
 	if (!sock.startListen(9000))
 	{
 		SOCKET clientSock = sock.acceptSocket(NULL, 0);
-		Message msg;
+		Message msg;	
 		FileListResult result;
 		ListDirectory(L"D:\\*", result.infos);
 		msg.setContentAndTypeId(Message::MessageTypeIds::FileListResultType, &result);
 		MessageAsyncWriterHelper helper;
 		helper.initMessage(&msg);
 
+		for(auto f : result.infos)
+		{
+			wprintf(L"%s\n", f.cFileName);
+		}
+
 		ReadWriteTask task;
 		int sendByteLen = 0;
 		do
 		{
 			task = helper.getNextWriteTask();
-			sendByteLen = send(clientSock, (char*)task.dataStart, task.dataByteLen, 0);
+			sendByteLen = (int)send(clientSock, (char*)task.dataStart, task.dataByteLen, 0);
 		} while (sendByteLen >= 0 && !helper.writeTaskFeedback(sendByteLen, false));
 		if (sendByteLen < 0)
 			helper.writeTaskFeedback(0, true);
 
+		closesocket(clientSock);
 	}
 	else
 	{

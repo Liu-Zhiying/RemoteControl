@@ -179,8 +179,8 @@ bool MessageAsyncReaderHelper::readTaskFeedback(Message::bytelen_t readLen, bool
 {
 	curPos += readLen;
 	flags |= failed ? READWRITE_FLAG_FALED : 0;
-	flags |= (curPos == message->getRawMessageByteLen()) ? READWRITE_FLAG_FINISHED : 0;
-	if (flags & READWRITE_FLAG_FINISHED && !message->isValidMessage())
+	flags |= (curPos == (message->getContentByteLenInRawMsg() + sizeof(Message::bytelen_t) + sizeof(Message::typeid_t) + sizeof(CrcCode))) ? READWRITE_FLAG_FINISHED : 0;
+	if (flags & READWRITE_FLAG_FINISHED && message->isValidMessage() != Message::MessageStatus::MessageOk)
 	{
 		flags &= ~(READWRITE_FLAG_FINISHED);
 		flags |= READWRITE_FLAG_FALED;
@@ -297,12 +297,15 @@ bool FileListResult::parseFromRawData(void* rawData, size_t byteLen)
 {
 	if(rawData == NULL || byteLen % sizeof(FileInfo) != sizeof(Message::bytelen_t))
 		return false;
+
+	infos.clear();
+
 	Message::bytelen_t* itemCount =  (Message::bytelen_t*)rawData;
-	if (*itemCount != byteLen - sizeof(Message::bytelen_t))
+	if (*itemCount * sizeof infos[0] != byteLen - sizeof(Message::bytelen_t))
 		return false;
 	FileInfo* pInfo = (FileInfo*)(((uint8_t*)rawData) + sizeof(Message::bytelen_t));
 	for (Message::bytelen_t index = 0; index < *itemCount; index++)
-		infos.push_back(*pInfo);
+		infos.push_back(*(pInfo + index));
 	return true;
 }
 

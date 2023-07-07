@@ -33,4 +33,10 @@ protected:
 	DECLARE_MESSAGE_MAP()
 public:
 	afx_msg void OnBnClickedOk();
+	afx_msg void OnTimer(UINT_PTR nIDEvent);
+
+private:
+	HANDLE hThread;
+	UINT_PTR iTimerId;
+	void* result;
 };

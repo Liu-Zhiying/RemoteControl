@@ -13,6 +13,12 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
+    <Filter Include="头文件\Server Files">
+      <UniqueIdentifier>{3639e16f-2a9f-4235-ad7c-5b35f7a1cb3e}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="源文件\Server Files">
+      <UniqueIdentifier>{3c89da49-9ad7-4c0b-8ad1-0db6eec6102a}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="RemoteClient.h">
@@ -30,8 +36,17 @@
     <ClInclude Include="Resource.h">
       <Filter>头文件</Filter>
     </ClInclude>
-    <ClInclude Include="pch.h">
-      <Filter>头文件</Filter>
+    <ClInclude Include="Server Files\Crc.h">
+      <Filter>头文件\Server Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Server Files\DateTime.h">
+      <Filter>头文件\Server Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Server Files\FileOperations.h">
+      <Filter>头文件\Server Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Server Files\Protocols.h">
+      <Filter>头文件\Server Files</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -41,8 +56,11 @@
     <ClCompile Include="RemoteClientDlg.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
-    <ClCompile Include="pch.cpp">
-      <Filter>源文件</Filter>
+    <ClCompile Include="Server Files\Crc.cpp">
+      <Filter>源文件\Server Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Server Files\Protocols.cpp">
+      <Filter>源文件\Server Files</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

@@ -20,7 +20,7 @@ std::wstring GetMountedPartitionLetters()
     return result;
 }
 
-bool ListDirectory(LPWSTR lpszwPatrh, std::vector<FileInfo>& infos)
+bool ListDirectory(LPCWSTR lpszwPatrh, std::vector<FileInfo>& infos)
 {
     WIN32_FIND_DATAW data = {};
     FileInfo fileInfo = {};

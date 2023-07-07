@@ -1,8 +1,8 @@
 #ifndef __DATETIME_H
 #define __DATETIME_H
 
-#include <ctime>
-#include <Windows.h>
+//#include <ctime>
+//#include <Windows.h>
 
 //从标准库tm结构拷贝，删除了一下成员
 //主要是为了防止tm的实现在不同的编译器上有差异

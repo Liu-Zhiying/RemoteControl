@@ -20,7 +20,7 @@ struct FileInfo
 
 //»ñÈ¡ÅÌ·û
 std::wstring GetMountedPartitionLetters();
-bool ListDirectory(LPWSTR lpszwPatrh, std::vector<FileInfo>& infos);
+bool ListDirectory(LPCWSTR lpszwPatrh, std::vector<FileInfo>& infos);
 
 #endif // __FILE_OPERATION_H
 

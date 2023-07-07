@@ -1,19 +1,40 @@
-
 #include "Sockets.h"
 #include <Windows.h>
-#include "Crc.h"
-#include "FileOperations.h"
-#include <stdint.h>
 #include <stdio.h>
-#include <iostream>
-#include <string>
+#include "Protocols.h"
+#include "FileOperations.h"
 
 int main()
 {
-	wprintf(L"%s\n", GetMountedPartitionLetters().c_str());
-
 	if (!SockLibInit::isInited())
 	{
 		MessageBoxW(NULL, L"Ws2_32 library can not be initialized", L"Error", MB_OK);
+	}
+
+	ListenSocket sock;
+	if (!sock.startListen(9000))
+	{
+		SOCKET clientSock = sock.acceptSocket(NULL, 0);
+		Message msg;
+		FileListResult result;
+		ListDirectory(L"D:\\*", result.infos);
+		msg.setContentAndTypeId(Message::MessageTypeIds::FileListResultType, &result);
+		MessageAsyncWriterHelper helper;
+		helper.initMessage(&msg);
+
+		ReadWriteTask task;
+		int sendByteLen = 0;
+		do
+		{
+			task = helper.getNextWriteTask();
+			sendByteLen = send(clientSock, (char*)task.dataStart, task.dataByteLen, 0);
+		} while (sendByteLen >= 0 && !helper.writeTaskFeedback(sendByteLen, false));
+		if (sendByteLen < 0)
+			helper.writeTaskFeedback(0, true);
+
+	}
+	else
+	{
+		printf("Listen failed\n");
 	}
 }

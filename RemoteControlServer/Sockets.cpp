@@ -32,12 +32,14 @@ int ListenSocket::startListen(unsigned short port)
 	if (bind(listener, (sockaddr*)&addr, sizeof addr))
 	{
 		closesocket(listener);
+		listener = INVALID_SOCKET;
 		return -2;
 	}
 
 	if (listen(listener, 10))
 	{
 		closesocket(listener);
+		listener = INVALID_SOCKET;
 		return -3;
 	}
 

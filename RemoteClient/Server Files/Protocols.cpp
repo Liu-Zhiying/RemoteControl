@@ -1,4 +1,3 @@
-
 #include "Protocols.h"
 #include <cstring>
 
@@ -172,7 +171,7 @@ ReadWriteTask MessageAsyncReaderHelper::getNextReadTask()
 
 	info.dataStart = ((uint8_t*)message->getRawMessagePtr()) + curPos;
 	info.flags = flags;
-	
+
 	return info;
 }
 
@@ -207,11 +206,11 @@ size_t FileOperationRequest::getRawDataByteLen()
 
 bool FileOperationRequest::parseFromRawData(void* rawData, size_t byteLen)
 {
-	if (rawData == NULL || byteLen < sizeof(Verb) + 2 * sizeof (std::wstring::value_type))
+	if (rawData == NULL || byteLen < sizeof(Verb) + 2 * sizeof(std::wstring::value_type))
 		return false;
 
 	std::wstring::value_type* pEnd = (std::wstring::value_type*)(((uint8_t*)rawData) + byteLen - sizeof * pEnd);
-	
+
 	if (*pEnd != 0)
 		return false;
 
@@ -257,18 +256,18 @@ void FileOperationRequest::getPartOfRawData(void* rawData, size_t byteIndex, siz
 		{
 			copyByteLen = sizeof verb - byteIndex;
 			copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
-			byteOffset = sizeof(Message::bytelen_t) - copyByteLen;
+			byteOffset = sizeof verb - copyByteLen;
 			memcpy(((uint8_t*)rawData) + byteIndex, ((uint8_t*)&verb) + byteOffset, copyByteLen);
 			byteIndex = (src.size() + 1) * sizeof(std::wstring::value_type);
 		}
 		if (byteIndex < sizeof verb
-			+ (src.size() + 1) * sizeof (std::wstring::value_type))
+			+ (src.size() + 1) * sizeof(std::wstring::value_type))
 		{
 			copyByteLen = sizeof verb
 				+ (src.size() + 1) * sizeof(std::wstring::value_type)
 				- byteIndex;
+			byteOffset = 0;
 			copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
-			byteOffset = sizeof(Message::bytelen_t) - copyByteLen;
 			memcpy(((uint8_t*)rawData) + byteIndex, ((uint8_t*)src.c_str()) + byteOffset, copyByteLen);
 			byteIndex = (src.size() + 1) * sizeof(std::wstring::value_type);
 		}
@@ -279,8 +278,8 @@ void FileOperationRequest::getPartOfRawData(void* rawData, size_t byteIndex, siz
 			copyByteLen = sizeof verb
 				+ (src.size() + 1) * sizeof(std::wstring::value_type)
 				+ (dest.size() - 1) * sizeof(std::wstring::value_type) - byteIndex;
+			byteOffset = 0;
 			copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
-			byteOffset = sizeof(Message::bytelen_t) - copyByteLen;
 			memcpy(((uint8_t*)rawData) + byteIndex, ((uint8_t*)src.c_str()) + byteOffset, copyByteLen);
 			byteIndex = (dest.size() + 1) * sizeof(std::wstring::value_type);
 		}
@@ -291,22 +290,45 @@ void FileOperationRequest::getPartOfRawData(void* rawData, size_t byteIndex, siz
 
 size_t FileListResult::getRawDataByteLen()
 {
-	return infos.size() * sizeof(FileInfo) + sizeof(Message::bytelen_t);
+	size_t result = sizeof(Message::bytelen_t);
+	for (FileInfo& info : infos)
+	{
+		result += sizeof info - sizeof info.cFileName - sizeof info.cAlternateFileName;
+		result += (std::wcslen(info.cFileName) + 1) * sizeof(info.cFileName[0]);
+		result += (std::wcslen(info.cAlternateFileName) + 1) * sizeof(info.cAlternateFileName[0]);
+	}
+	return result;
 }
 
 bool FileListResult::parseFromRawData(void* rawData, size_t byteLen)
 {
-	if(rawData == NULL || byteLen % sizeof(FileInfo) != sizeof(Message::bytelen_t))
+	if (rawData == NULL || !byteLen)
 		return false;
 
 	infos.clear();
 
-	Message::bytelen_t* itemCount =  (Message::bytelen_t*)rawData;
-	if (*itemCount * sizeof infos[0] != byteLen - sizeof(Message::bytelen_t))
-		return false;
+	const size_t directCopyByteLen = sizeof infos[0] - sizeof infos[0].cFileName - sizeof infos[0].cAlternateFileName;
+	Message::bytelen_t* itemCount = (Message::bytelen_t*)rawData;
+
 	FileInfo* pInfo = (FileInfo*)(((uint8_t*)rawData) + sizeof(Message::bytelen_t));
+	FileInfo info = {};
+
 	for (Message::bytelen_t index = 0; index < *itemCount; index++)
-		infos.push_back(*(pInfo + index));
+	{
+		memcpy(&info, pInfo, directCopyByteLen);
+
+		WCHAR* pwszFileName = (WCHAR*)(((uint8_t*)pInfo) + directCopyByteLen);
+		size_t strCharCount = std::wcslen(pwszFileName);
+		memcpy(info.cFileName, pwszFileName, (strCharCount + 1) * sizeof info.cFileName[0]);
+		pwszFileName += strCharCount + 1;
+
+		strCharCount = std::wcslen(pwszFileName);
+		memcpy(info.cAlternateFileName, pwszFileName, (strCharCount + 1) * sizeof info.cAlternateFileName[0]);
+		pwszFileName += strCharCount + 1;
+		pInfo = (FileInfo*)pwszFileName;
+
+		infos.push_back(info);
+	}
 	return true;
 }
 
@@ -314,9 +336,27 @@ void FileListResult::parseToRawData(void* rawData, size_t byteLen)
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
+
+	const size_t directCopyByteLen = sizeof infos[0] - sizeof infos[0].cFileName - sizeof infos[0].cAlternateFileName;
 	Message::bytelen_t itemCount = infos.size();
+	Message::bytelen_t passedByteLen = sizeof itemCount;
 	memcpy(rawData, &itemCount, sizeof itemCount);
-	memcpy(((uint8_t*)rawData) + sizeof(Message::bytelen_t), &infos[0], infos.size() * sizeof infos[0]);
+	for (FileInfo& info : infos)
+	{
+		memcpy(((uint8_t*)rawData) + passedByteLen, &info, directCopyByteLen);
+		passedByteLen += directCopyByteLen;
+
+		size_t charCount = std::wcslen(info.cFileName);
+		memcpy(((uint8_t*)rawData) + passedByteLen, info.cFileName, (charCount + 1) * sizeof info.cFileName[0]);
+
+		passedByteLen += (charCount + 1) * sizeof info.cFileName[0];
+
+		charCount = std::wcslen(info.cAlternateFileName);
+		memcpy(((uint8_t*)rawData) + passedByteLen, info.cAlternateFileName, (charCount + 1) * sizeof info.cFileName[0]);
+
+		passedByteLen += (charCount + 1) * sizeof info.cFileName[0];
+	}
+
 }
 
 void FileListResult::getPartOfRawData(void* rawData, size_t byteIndex, size_t byteLen)
@@ -324,18 +364,61 @@ void FileListResult::getPartOfRawData(void* rawData, size_t byteIndex, size_t by
 	if (rawData == NULL || !byteLen)
 		return;
 	Message::bytelen_t itemCount = infos.size();
+	const size_t directCopyByteLen = sizeof infos[0] - sizeof infos[0].cFileName - sizeof infos[0].cAlternateFileName;
 	while (byteLen)
 	{
 		Message::bytelen_t copyByteLen = 0;
 		Message::bytelen_t byteOffset = 0;
-		if(byteIndex < sizeof(Message::bytelen_t))
+		if (byteIndex < sizeof(Message::bytelen_t))
 		{
-			copyByteLen = sizeof(Message::bytelen_t) - byteIndex;\
-			copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
+			copyByteLen = sizeof(Message::bytelen_t) - byteIndex; \
+				copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
 			byteOffset = sizeof(Message::bytelen_t) - copyByteLen;
 			memcpy(((uint8_t*)rawData) + byteIndex, ((uint8_t*)&itemCount) + byteOffset, copyByteLen);
-			byteIndex = sizeof(Message::bytelen_t);
+			byteIndex += copyByteLen;
+			byteLen -= copyByteLen;
 		}
+
+		Message::bytelen_t itemIndex = 0;
+		FileInfo* pInfo = NULL;
+		
+		while (byteLen && itemIndex < infos.size())
+		{
+			pInfo = &infos[itemIndex];
+
+			if (byteLen >= directCopyByteLen)
+			{
+				copyByteLen = directCopyByteLen;
+				copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
+				byteOffset = 0;
+				memcpy(((uint8_t*)rawData) + byteIndex, pInfo + byteOffset, copyByteLen);
+				byteIndex += copyByteLen;
+				byteLen -= copyByteLen;
+
+				if (byteIndex)
+				{
+					copyByteLen = (wcslen(pInfo->cFileName) + 1) * sizeof pInfo->cFileName[0];
+					copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
+					byteOffset = 0;
+					memcpy(((uint8_t*)rawData) + byteIndex, pInfo->cFileName, copyByteLen);
+					byteIndex += copyByteLen;
+					byteLen -= copyByteLen;
+				}
+
+				if (byteIndex)
+				{
+					copyByteLen = (wcslen(pInfo->cAlternateFileName) + 1) * sizeof pInfo->cFileName[0];
+					copyByteLen = copyByteLen < byteLen ? copyByteLen : byteLen;
+					byteOffset = 0;
+					memcpy(((uint8_t*)rawData) + byteIndex, pInfo->cAlternateFileName, copyByteLen);
+					byteIndex += copyByteLen;
+					byteLen -= copyByteLen;
+				}
+
+			}
+			++itemIndex;
+		}
+
 		if (byteIndex < sizeof(Message::bytelen_t))
 		{
 			copyByteLen = sizeof(Message::bytelen_t) - byteIndex;

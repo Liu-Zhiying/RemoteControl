@@ -14,15 +14,17 @@ int main()
 	ListenSocket sock;
 	if (!sock.startListen(9000))
 	{
-		SOCKET clientSock = sock.acceptSocket(NULL, 0);
-		Message msg;	
+		Message msg;
 		FileListResult result;
 		ListDirectory(L"D:\\*", result.infos);
 		msg.setContentAndTypeId(Message::MessageTypeIds::FileListResultType, &result);
 		MessageAsyncWriterHelper helper;
 		helper.initMessage(&msg);
 
-		for(auto f : result.infos)
+		SOCKET clientSock = sock.acceptSocket(NULL, 0);
+		
+
+		for(FileInfo& f : result.infos)
 		{
 			wprintf(L"%s\n", f.cFileName);
 		}

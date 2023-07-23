@@ -9,7 +9,7 @@ class SockLibInit
 	bool inited = false;
 	static SockLibInit obj;
 private:
-	//初始化和释放winsock资源
+	//初始化和释放winsock资源.
 	SockLibInit();
 	~SockLibInit();
 public:

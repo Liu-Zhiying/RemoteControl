@@ -5,6 +5,8 @@
 #include "framework.h"
 #include "RemoteClient.h"
 #include "RemoteClientDlg.h"
+#include "FileTransDlg.h"
+#include <stdio.h>
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -42,7 +44,7 @@ BOOL CRemoteClientApp::InitInstance()
 	// 如果一个运行在 Windows XP 上的应用程序清单指定要
 	// 使用 ComCtl32.dll 版本 6 或更高版本来启用可视化方式，
 	//则需要 InitCommonControlsEx()。  否则，将无法创建窗口。
-	INITCOMMONCONTROLSEX InitCtrls;
+	INITCOMMONCONTROLSEX InitCtrls = {};
 	InitCtrls.dwSize = sizeof(InitCtrls);
 	// 将它设置为包括所有要在应用程序中使用的
 	// 公共控件类。
@@ -68,26 +70,49 @@ BOOL CRemoteClientApp::InitInstance()
 	// 更改用于存储设置的注册表项
 	// TODO: 应适当修改该字符串，
 	// 例如修改为公司或组织名
-	SetRegistryKey(_T("应用程序向导生成的本地应用程序"));
+	SetRegistryKey(_T("LzyRemoteControl"));
+
+	//调试模式开启控制台，TRACE只能打印char不能打印wcahr_t
+#ifdef _DEBUG
+	#pragma warning(disable : 4996)
+	AllocConsole();
+	freopen("CON", "w", stdout);
+	freopen("CON", "r", stdin);
+#endif // _DEBUG
+
+	
+
+	WSADATA wsaData = {};
+	if (WSAStartup(MAKEWORD(2, 2), &wsaData))
+	{
+		MessageBox(NULL, _T("Socket library initialization failed\n"), _T("Socket Error:"), MB_OK);
+		return FALSE;
+	}
 
 	CRemoteClientDlg dlg;
-	m_pMainWnd = &dlg;
 	INT_PTR nResponse = dlg.DoModal();
-	if (nResponse == IDOK)
+
+	switch (nResponse)
 	{
-		// TODO: 在此放置处理何时用
-		//  “确定”来关闭对话框的代码
-	}
-	else if (nResponse == IDCANCEL)
+	case IDD_FILETRANS_DIALOG:
 	{
-		// TODO: 在此放置处理何时用
-		//  “取消”来关闭对话框的代码
+		CFileTransDlg fileTransDlg(dlg.ip, dlg.port);
+		nResponse = fileTransDlg.DoModal();
+		break;
 	}
-	else if (nResponse == -1)
+	case -1:
 	{
 		TRACE(traceAppMsg, 0, "警告: 对话框创建失败，应用程序将意外终止。\n");
 		TRACE(traceAppMsg, 0, "警告: 如果您在对话框上使用 MFC 控件，则无法 #define _AFX_NO_MFC_CONTROLS_IN_DIALOGS。\n");
+		break;
 	}
+	default:
+	{
+		break;
+	}
+	}
+
+	WSACleanup();
 
 	// 删除上面创建的 shell 管理器。
 	if (pShellManager != nullptr)

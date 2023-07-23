@@ -48,6 +48,18 @@
     <ClInclude Include="Server Files\Protocols.h">
       <Filter>头文件\Server Files</Filter>
     </ClInclude>
+    <ClInclude Include="FileTransDlg.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="PathReader.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="NetworkThreadEntry.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="StringExt.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RemoteClient.cpp">
@@ -61,6 +73,15 @@
     </ClCompile>
     <ClCompile Include="Server Files\Protocols.cpp">
       <Filter>源文件\Server Files</Filter>
+    </ClCompile>
+    <ClCompile Include="FileTransDlg.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="NetworkThreadEntry.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="StringExt.cpp">
+      <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>

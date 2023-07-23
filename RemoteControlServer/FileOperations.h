@@ -4,7 +4,10 @@
 #include <Windows.h>
 #include <string>
 #include <vector>
+#include <stdint.h>
 #include "DateTime.h"
+
+using filelen_t = uint64_t;
 
 struct FileInfo
 {

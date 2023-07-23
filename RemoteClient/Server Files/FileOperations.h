@@ -4,7 +4,10 @@
 #include <Windows.h>
 #include <string>
 #include <vector>
+#include <stdint.h>
 #include "DateTime.h"
+
+using filelen_t = uint64_t;
 
 struct FileInfo
 {
@@ -18,11 +21,9 @@ struct FileInfo
 	WCHAR    cAlternateFileName[14];
 };
 
-
-//函数在Client种不使用
 //获取盘符
-//std::wstring GetMountedPartitionLetters();
-//bool ListDirectory(LPCWSTR lpszwPatrh, std::vector<FileInfo>& infos);
+std::wstring GetMountedPartitionLetters();
+bool ListDirectory(LPCWSTR lpszwPatrh, std::vector<FileInfo>& infos);
 
 #endif // __FILE_OPERATION_H
 

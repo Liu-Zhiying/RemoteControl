@@ -59,26 +59,28 @@ END_MESSAGE_MAP()
 
 CRemoteClientDlg::CRemoteClientDlg(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_REMOTECLIENT_DIALOG, pParent)
+	, port(0)
+	, ip(0)
 {
 	m_hIcon = AfxGetApp()->LoadIcon(IDR_MAINFRAME);
-	WSADATA data = {};
-	WSAStartup(MAKEWORD(2, 2), &data);
-	hThread = INVALID_HANDLE_VALUE;
-	iTimerId = -1;
-	result = NULL;
 }
 
 void CRemoteClientDlg::DoDataExchange(CDataExchange* pDX)
 {
 	CDialogEx::DoDataExchange(pDX);
+	DDX_Text(pDX, IDC_PORT, port);
+	DDV_MinMaxInt(pDX, port, 0, 65535);
+	DDX_IPAddress(pDX, IDC_IPADDR, ip);
 }
 
 BEGIN_MESSAGE_MAP(CRemoteClientDlg, CDialogEx)
 	ON_WM_SYSCOMMAND()
 	ON_WM_PAINT()
 	ON_WM_QUERYDRAGICON()
-	ON_BN_CLICKED(IDOK, &CRemoteClientDlg::OnBnClickedOk)
-	ON_WM_TIMER()
+//	ON_WM_CREATE()
+//ON_BN_CLICKED(IDC_REMOTECTRL, &CRemoteClientDlg::OnBnClickedRemotectrl)
+ON_BN_CLICKED(IDC_FILETRANS, &CRemoteClientDlg::OnBnClickedFiletrans)
+ON_BN_CLICKED(IDC_REMOTECTRL, &CRemoteClientDlg::OnBnClickedRemotectrl)
 END_MESSAGE_MAP()
 
 
@@ -113,9 +115,7 @@ BOOL CRemoteClientDlg::OnInitDialog()
 	SetIcon(m_hIcon, TRUE);			// 设置大图标
 	SetIcon(m_hIcon, FALSE);		// 设置小图标
 
-	ShowWindow(SW_MAXIMIZE);
-
-	ShowWindow(SW_MINIMIZE);
+	ShowWindow(SW_NORMAL);
 
 	// TODO: 在此添加额外的初始化代码
 
@@ -171,85 +171,19 @@ HCURSOR CRemoteClientDlg::OnQueryDragIcon()
 	return static_cast<HCURSOR>(m_hIcon);
 }
 
-
-
-void CRemoteClientDlg::OnBnClickedOk()
+void CRemoteClientDlg::OnBnClickedFiletrans()
 {
 	// TODO: 在此添加控件通知处理程序代码
-	unsigned __stdcall  queryThreadEntry(void*);
-
-	this->result = NULL;
-
-	hThread = (HANDLE)_beginthreadex(NULL, 0, queryThreadEntry, &result, 0, NULL);
-
-	if (hThread != INVALID_HANDLE_VALUE)
-		iTimerId = this->SetTimer(1, 500, NULL);
-
-	//CDialogEx::OnOK();
+	UpdateData(TRUE);
+	TRACE("IP Address: %u.%u.%u.%u:%u\n", (ip >> 24) & 0xff, (ip >> 16) & 0xff, (ip >> 8) & 0xff, ip & 0xff, port);
+	EndDialog(IDD_FILETRANS_DIALOG);
 }
 
 
-void CRemoteClientDlg::OnTimer(UINT_PTR nIDEvent)
+void CRemoteClientDlg::OnBnClickedRemotectrl()
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-	if (WaitForSingleObject(hThread, 0) == WAIT_OBJECT_0)
-		KillTimer(iTimerId);
-
-	FileListResult* result = (FileListResult*)this->result;
-
-	if (this->result != NULL)
-	{
-		for (FileInfo& fi : result->infos)
-			MessageBoxW(fi.cFileName, fi.cFileName, MB_OK);
-
-		delete result;
-		this->result = NULL;
-	}
-
-	CDialogEx::OnTimer(nIDEvent);
-}
-
-unsigned __stdcall  queryThreadEntry(void* param)
-{
-	Message msg;
-	MessageAsyncReaderHelper helper;
-	helper.initMessage(&msg);
-	
-	SOCKET clientSock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-	if (clientSock == INVALID_SOCKET)
-		return 0;
-
-	sockaddr_in addr{};
-
-	addr.sin_family = AF_INET;
-	addr.sin_port = htons(9000);
-	addr.sin_addr.S_un.S_addr = inet_addr("127.0.0.1");
-
-	if (connect(clientSock, (sockaddr*)&addr, sizeof addr))
-	{
-		DWORD e = WSAGetLastError();
-		closesocket(clientSock);
-		return 0;
-	}
-
-	ReadWriteTask task;
-	int sendByteLen = 0;
-	do
-	{
-		task = helper.getNextReadTask();
-		sendByteLen = (int)recv(clientSock, (char*)task.dataStart, task.dataByteLen, 0);
-	} while (sendByteLen >= 0 && !helper.readTaskFeedback(sendByteLen, false));
-	if (sendByteLen < 0)
-		helper.readTaskFeedback(0, true);
-
-	if (helper.getFlags() & READWRITE_FLAG_FINISHED)
-	{
-		FileListResult* r = new FileListResult();
-		r->parseFromRawData(helper.getMessage()->getContentPtr(), helper.getMessage()->getContentByteLen());
-		*((void**)param) = (void*)r;
-	}
-
-	closesocket(clientSock);
-
-	return 0;
+	// TODO: 在此添加控件通知处理程序代码
+	UpdateData(TRUE);
+	TRACE("IP Address: %u.%u.%u.%u:%u\n", (ip >> 24) & 0xff, (ip >> 16) & 0xff, (ip >> 8) & 0xff, ip & 0xff, port);
+	EndDialog(0);
 }

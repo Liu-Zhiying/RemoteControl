@@ -183,7 +183,10 @@
     </ResourceCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="FileTransDlg.h" />
     <ClInclude Include="framework.h" />
+    <ClInclude Include="NetworkThreadEntry.h" />
+    <ClInclude Include="PathReader.h" />
     <ClInclude Include="RemoteClient.h" />
     <ClInclude Include="RemoteClientDlg.h" />
     <ClInclude Include="Resource.h" />
@@ -191,13 +194,17 @@
     <ClInclude Include="Server Files\DateTime.h" />
     <ClInclude Include="Server Files\FileOperations.h" />
     <ClInclude Include="Server Files\Protocols.h" />
+    <ClInclude Include="StringExt.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="FileTransDlg.cpp" />
+    <ClCompile Include="NetworkThreadEntry.cpp" />
     <ClCompile Include="RemoteClient.cpp" />
     <ClCompile Include="RemoteClientDlg.cpp" />
     <ClCompile Include="Server Files\Crc.cpp" />
     <ClCompile Include="Server Files\Protocols.cpp" />
+    <ClCompile Include="StringExt.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="RemoteClient.rc" />

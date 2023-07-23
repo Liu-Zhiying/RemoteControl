@@ -27,12 +27,13 @@ bool ListDirectory(LPCWSTR lpszwPatrh, std::vector<FileInfo>& infos)
     SYSTEMTIME time = {};
     HANDLE listHnadler = FindFirstFileExW(lpszwPatrh, FindExInfoBasic, &data, FindExSearchNameMatch, NULL, FIND_FIRST_EX_CASE_SENSITIVE);
     if (listHnadler == INVALID_HANDLE_VALUE)
-        return false;
+        return false; 
     do
     {
         
         memcpy(fileInfo.cFileName, data.cFileName, sizeof fileInfo.cFileName);
         memcpy(fileInfo.cAlternateFileName, data.cAlternateFileName, sizeof fileInfo.cAlternateFileName);
+        
         fileInfo.dwFileAttributes = data.dwFileAttributes;
 
         fileInfo.nFileSizeHigh = data.nFileSizeHigh;

@@ -32,11 +32,9 @@ protected:
 	afx_msg HCURSOR OnQueryDragIcon();
 	DECLARE_MESSAGE_MAP()
 public:
-	afx_msg void OnBnClickedOk();
-	afx_msg void OnTimer(UINT_PTR nIDEvent);
-
-private:
-	HANDLE hThread;
-	UINT_PTR iTimerId;
-	void* result;
+	int port;
+	DWORD ip;
+public:
+	afx_msg void OnBnClickedFiletrans();
+	afx_msg void OnBnClickedRemotectrl();
 };

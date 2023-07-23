@@ -5,7 +5,6 @@
 
 typedef uint32_t CrcCode;
 
-//函数和相关定义在Server中不使用
 enum CrcType
 {
 	CRC8 = 1,

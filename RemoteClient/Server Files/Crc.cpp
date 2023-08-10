@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <Windows.h>
 
 struct CrcAlgorithmInfo
 {
@@ -82,6 +83,9 @@ CrcCode GenCrcCodeImpl(void* pData, size_t byteLen, uint64_t crcg, size_t crcBit
 //获取 CRC （预处理实现，核心算法调用GenCrcCodeImpl）
 bool GenCrcCode(void* pData, size_t byteLen, CrcType type, CrcCode* result)
 {
+
+	ULONGLONG start = GetTickCount64();
+
 	if (!type || type > ALG_INFO_SIZE || pData == NULL || !byteLen || result == NULL)
 		return false;
 	CrcAlgorithmInfo* pInfo = &infos[type - 1];
@@ -113,6 +117,10 @@ bool GenCrcCode(void* pData, size_t byteLen, CrcType type, CrcCode* result)
 		*result = temp;
 		*result ^= pInfo->resultXorVal;
 	}
+
+	ULONGLONG end = GetTickCount64() - start;
+
+	printf("Image restore time used %lld\n", end);
 
 	return true;
 }

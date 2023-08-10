@@ -1,0 +1,380 @@
+﻿// RemoteControlDialog.cpp: 实现文件
+//
+
+#include "RemoteClient.h"
+#include "afxdialogex.h"
+#include "ClientExt.h"
+#include "NetworkThreadEntry.h"
+#include "RemoteControlDialog.h"
+#include <d3d9.h>
+#include <d3dx9tex.h>
+#include <algorithm>
+#include "turbojpeg.h"
+
+bool ReadJpegUsingLibJpegTurbo(UINT32* dest, LPVOID pJpeg, SIZE_T pJpegByteLen)
+{
+	int width = 0;
+	int height = 0;
+
+	tjhandle handle = NULL;
+
+	bool isOk = false;
+	do
+	{
+		handle = tjInitDecompress();
+		if (handle == NULL)
+			break;
+
+		if (tjDecompressHeader(handle, (unsigned char*)pJpeg, pJpegByteLen, &width, &height))
+			break;
+
+		if (tjDecompress2(handle, (unsigned char*)pJpeg, pJpegByteLen,
+			(unsigned char*)dest, width, 0, height, TJPF_RGBA, TJFLAG_FASTDCT))
+			break;
+
+		isOk = true;
+
+	} while (false);
+
+	if (handle != NULL)
+		tjDestroy(handle);
+
+	return isOk;
+}
+
+// CRemoteControlDialog 对话框
+
+IMPLEMENT_DYNAMIC(CRemoteControlDialog, CDialogEx)
+
+CRemoteControlDialog::CRemoteControlDialog(CWnd* pParent /*=nullptr*/)
+	: CDialogEx(IDD_REMOTECTRL_DIALOG, pParent),
+	pD3d9Obj(NULL), pDevice(NULL), remoteControlController(*this)
+{}
+
+CRemoteControlDialog::~CRemoteControlDialog()
+{}
+
+void CRemoteControlDialog::DoDataExchange(CDataExchange* pDX)
+{
+	CDialogEx::DoDataExchange(pDX);
+}
+
+LRESULT CRemoteControlDialog::CRemoteControlController::OnThreadReady(WPARAM wParam, LPARAM lParam)
+{
+	switch (wParam)
+	{
+	case THREAD_READY_MSGLOOP:
+	{
+		//命令网络线程初始化SOCKET
+		SocketInit(ServerInfo::ipAddress, ServerInfo::port);
+		break;
+	}
+	case THREAD_READY_SOCKET_READY:
+	{
+		//开始请求远程桌面数据包更新
+		Message* pMessage = CREATE_EMPTY_MESSAGE();
+		pMessage->setContentAndTypeId(Message::MessageTypeIds::RemoteControlRequest, 0, NULL);
+		MessageSend(pMessage);
+		break;
+	}
+	case THREAD_READY_SOCKET_FAILED:
+	{
+		//socket报错
+		dlg.MessageBox(_T("Socket operation error!"), _T("Operation Error:"), MB_OK);
+		//关闭窗口
+		dlg.EndDialog(0);
+		break;
+	}
+	default:
+	{
+		break;
+	}
+	}
+	return 0;
+}
+
+
+LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wParam, LPARAM lParam)
+{
+	Message* pMessage = (Message*)wParam;
+	if (pMessage != NULL)
+	{
+		if (pMessage->getTypeId() == Message::MessageTypeIds::ImageType)
+		{
+			FrameInfo frameInfo = {};
+
+			size_t imageDataByteLen = 0;
+			void* pImageData = NULL;
+			bool restoreSurfaceOk = false;
+
+			D3DLOCKED_RECT lockRectInfo = {};
+
+			do
+			{
+				pImageData = ScreenImageTransHelper::getImageRawDataInMessage(*pMessage, &imageDataByteLen);
+				if (pImageData == NULL ||
+					!ScreenImageTransHelper::getFrontInfoInMessage(*pMessage, &frameInfo.width,
+						&frameInfo.height, &frameInfo.cursorX, &frameInfo.cursorY))
+					break;
+
+				RECT srcRect = { 0,0,frameInfo.width,frameInfo.height };
+
+				if (FAILED(dlg.pDevice->CreateOffscreenPlainSurface(frameInfo.width, frameInfo.height,
+					D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &frameInfo.pSurface, NULL)))
+					break;
+
+				ULONGLONG start = GetTickCount64();
+
+				if (FAILED(frameInfo.pSurface->LockRect(&lockRectInfo, NULL, 0)))
+					break;
+
+				if (!ReadJpegUsingLibJpegTurbo((UINT32*)lockRectInfo.pBits, pImageData, imageDataByteLen))
+					break;
+
+				frameInfo.pSurface->UnlockRect();
+
+				ULONGLONG end = GetTickCount64() - start;
+
+				printf("Image restore time used %lld\n", end);
+
+				restoreSurfaceOk = true;
+
+				InsertNewFrame(frameInfo);
+			} while (false);
+
+			if (!restoreSurfaceOk)
+			{
+				if (frameInfo.pSurface)
+					frameInfo.pSurface->Release();
+			}
+
+		}
+		DESTROY_MESSAGE(pMessage);
+	}
+	return 0;
+}
+
+
+BEGIN_MESSAGE_MAP(CRemoteControlDialog, CDialogEx)
+	ON_WM_DESTROY()
+	ON_WM_TIMER()
+	ON_MESSAGE(WM_THREADNOTIFY, OnThreadReady)
+	ON_MESSAGE(WM_RECVMSG, OnMessageRecv)
+END_MESSAGE_MAP()
+
+
+// CRemoteControlDialog 消息处理程序
+
+
+BOOL CRemoteControlDialog::OnInitDialog()
+{
+	CDialogEx::OnInitDialog();
+	// TODO:  在此添加额外的初始化
+
+	int iStep = 0;
+
+	do
+	{
+		RECT clientRect = {};
+		clientRect.right = 1920;
+		clientRect.bottom = 1080;
+		AdjustWindowRectEx(&clientRect,
+			GetWindowLongPtr(*this, GWL_STYLE), FALSE,
+			GetWindowLongPtr(*this, GWL_EXSTYLE));
+
+		SetWindowPos(NULL, 0, 0, clientRect.right - clientRect.left
+			, clientRect.bottom - clientRect.top, SWP_NOMOVE);
+
+		//创建专用的线程用于网络IO，使用Windows消息机制通讯
+		if (!remoteControlController.InitNetworkThread())
+			break;
+
+		iStep = 1;
+		//创建D3D9对象
+		pD3d9Obj = Direct3DCreate9(DIRECT3D_VERSION);
+		if (pD3d9Obj == NULL)
+			break;
+
+		iStep = 2;
+
+		D3DPRESENT_PARAMETERS parameter = {};
+		parameter.Windowed = TRUE;
+		parameter.SwapEffect = D3DSWAPEFFECT_DISCARD;
+		parameter.Flags = 0;
+		parameter.MultiSampleType = D3DMULTISAMPLE_2_SAMPLES;
+		parameter.hDeviceWindow = *this;
+		//创建D3D9设备对象，优先硬件渲染
+		if (FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
+			*this, D3DCREATE_HARDWARE_VERTEXPROCESSING, &parameter,
+			&pDevice)) &&
+			FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
+				*this, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &parameter,
+				&pDevice)))
+			break;
+
+		iStep = 3;
+
+		if (!SetTimer(0, remoteControlController.GetUpdateIneterval(), NULL) || !SetTimer(1, 25, NULL))
+			break;
+
+		return TRUE;
+	} while (false);
+
+	switch (iStep)
+	{
+	case 0:
+		::MessageBox(NULL, _T("Network thread create failed\n"), _T("Error:"), MB_OK);
+		break;
+	case 1:
+		::MessageBox(NULL, _T("DirextX9 object create failed\n"), _T("Error:"), MB_OK);
+		break;
+	case 2:
+		::MessageBox(NULL, _T("DirextX9 device create failed\n"), _T("Error:"), MB_OK);
+		break;
+	case 3:
+		::MessageBox(NULL, _T("Create timer failed\n"), _T("Error:"), MB_OK);
+		break;
+	default:
+		break;
+	}
+
+	return TRUE;  // return TRUE unless you set the focus to a control
+	// 异常: OCX 属性页应返回 FALSE
+}
+
+
+void CRemoteControlDialog::OnDestroy()
+{
+	CDialogEx::OnDestroy();
+	// TODO: 在此处添加消息处理程序代码
+
+	//销毁网络线程
+	remoteControlController.DeInitNetworkThread();
+
+	//销毁D3d9设备对象
+	if (pDevice != NULL)
+		pDevice->Release();
+
+	//销毁d3d9对象
+	if (pD3d9Obj != NULL)
+		pD3d9Obj->Release();
+}
+
+
+void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	switch (nIDEvent)
+	{
+	case 0:
+	{
+		remoteControlController.UpdateFrameTime();
+	}
+	case 1:
+	{
+		remoteControlController.ClearTimeoutFrame();
+		CRemoteControlController::FrameInfo info = remoteControlController.PopupFrame();
+		if (info.pSurface != NULL)
+		{
+			RECT clientTargetRect = {}, screenRect = {}, clientRect = {};
+			UINT tempWidth = 0, tempHeight = 0;
+
+			clientTargetRect.left = 0;
+			clientTargetRect.top = 0;
+			clientTargetRect.right = 100;
+			clientTargetRect.bottom = 100;
+
+			AdjustWindowRectEx(&clientTargetRect, GetWindowLongPtr(*this, GWL_STYLE),
+				FALSE, GetWindowLongPtr(*this, GWL_EXSTYLE));
+
+			screenRect.right = GetSystemMetrics(SM_CXFULLSCREEN)
+				- (clientTargetRect.right - clientTargetRect.left);
+			screenRect.bottom = GetSystemMetrics(SM_CYFULLSCREEN)
+				- (clientTargetRect.bottom - clientTargetRect.top);
+
+			if (info.width <= screenRect.right && info.height < screenRect.bottom)
+			{
+				clientTargetRect.left = 0;
+				clientTargetRect.top = 0;
+				clientTargetRect.right = info.width;
+				clientTargetRect.bottom = info.height;
+			}
+			else
+			{
+				bool calculateSwitch = info.height > info.width ? true : false;
+
+				double targetPrecent = (double)info.height / info.width;
+				double desktopPrecent = (double)screenRect.bottom / screenRect.right;
+
+				if (targetPrecent > desktopPrecent)
+				{
+					tempHeight = screenRect.bottom;
+					tempWidth = (double)tempHeight / targetPrecent;
+				}
+				else
+				{
+					tempWidth = screenRect.right;
+					tempHeight = (double)tempWidth * targetPrecent;
+				}
+
+				clientTargetRect.right = tempWidth;
+				clientTargetRect.bottom = tempHeight;
+				clientTargetRect.left = 0;
+				clientTargetRect.top = 0;
+			}
+
+			AdjustWindowRectEx(&clientTargetRect, GetWindowLongPtr(*this, GWL_STYLE),
+				FALSE, GetWindowLongPtr(*this, GWL_EXSTYLE));
+
+			clientTargetRect.right = (clientTargetRect.right - clientTargetRect.left);
+			clientTargetRect.bottom = (clientTargetRect.bottom - clientTargetRect.top);
+			clientTargetRect.left = 0;
+			clientTargetRect.top = 0;
+
+			::GetClientRect(*this, &clientRect);
+			if (clientRect.right != clientTargetRect.right ||
+				clientRect.bottom != clientTargetRect.bottom)
+			{
+				SetWindowPos(NULL, 0, 0, clientTargetRect.right, clientTargetRect.bottom, SWP_NOMOVE);
+			}
+
+			HDC hSurfaceDC = 0;
+			IDirect3DSurface9* pBackSurface = NULL;
+
+			if (!FAILED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackSurface)))
+			{
+				D3DSURFACE_DESC desc;
+				pBackSurface->GetDesc(&desc);
+
+				clientTargetRect.right = desc.Width;
+				clientTargetRect.bottom = desc.Height;
+
+				RECT sourceRect = { 0,0,info.width,info.height };
+
+				if (!FAILED(pDevice->StretchRect(info.pSurface, &sourceRect, pBackSurface, NULL, D3DTEXF_LINEAR)))
+					pDevice->Present(NULL, NULL, NULL, NULL);
+				pBackSurface->Release();
+			}
+
+			info.pSurface->Release();
+		}
+		break;
+	}
+	default:
+	{
+		break;
+	}
+	}
+
+	CDialogEx::OnTimer(nIDEvent);
+}
+
+LRESULT CRemoteControlDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
+{
+	return remoteControlController.OnThreadReady(wParam, lParam);
+}
+
+LRESULT CRemoteControlDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
+{
+	return remoteControlController.OnMessageRecv(wParam, lParam);
+}

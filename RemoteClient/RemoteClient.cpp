@@ -5,7 +5,10 @@
 #include "framework.h"
 #include "RemoteClient.h"
 #include "RemoteClientDlg.h"
-#include "FileTransDlg.h"
+#include "FileTransDialog.h"
+#include "RemoteControlDialog.h"
+#include "RemoteOperationDialogThread.h"
+#include "ClientExt.h"
 #include <stdio.h>
 
 #ifdef _DEBUG
@@ -53,7 +56,6 @@ BOOL CRemoteClientApp::InitInstance()
 
 	CWinApp::InitInstance();
 
-
 	AfxEnableControlContainer();
 
 	// 创建 shell 管理器，以防对话框包含
@@ -80,8 +82,6 @@ BOOL CRemoteClientApp::InitInstance()
 	freopen("CON", "r", stdin);
 #endif // _DEBUG
 
-	
-
 	WSADATA wsaData = {};
 	if (WSAStartup(MAKEWORD(2, 2), &wsaData))
 	{
@@ -92,12 +92,22 @@ BOOL CRemoteClientApp::InitInstance()
 	CRemoteClientDlg dlg;
 	INT_PTR nResponse = dlg.DoModal();
 
+	ServerInfo::ipAddress = dlg.ip;
+	ServerInfo::port = dlg.port;
+
 	switch (nResponse)
 	{
 	case IDD_FILETRANS_DIALOG:
 	{
-		CFileTransDlg fileTransDlg(dlg.ip, dlg.port);
-		nResponse = fileTransDlg.DoModal();
+		CFileTransDialog fileTransDialog;
+		nResponse = fileTransDialog.DoModal();
+		while (CRemoteOperationDialogThread::HasObjectExist()) continue;
+		break;
+	}
+	case IDD_REMOTECTRL_DIALOG:
+	{
+		CRemoteControlDialog remoteControlDialog;
+		remoteControlDialog.DoModal();
 		break;
 	}
 	case -1:

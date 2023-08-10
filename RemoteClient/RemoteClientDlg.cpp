@@ -2,7 +2,6 @@
 // RemoteClientDlg.cpp: 实现文件
 //
 
-#include "framework.h"
 #include "RemoteClient.h"
 #include "RemoteClientDlg.h"
 #include "afxdialogex.h"
@@ -77,10 +76,8 @@ BEGIN_MESSAGE_MAP(CRemoteClientDlg, CDialogEx)
 	ON_WM_SYSCOMMAND()
 	ON_WM_PAINT()
 	ON_WM_QUERYDRAGICON()
-//	ON_WM_CREATE()
-//ON_BN_CLICKED(IDC_REMOTECTRL, &CRemoteClientDlg::OnBnClickedRemotectrl)
-ON_BN_CLICKED(IDC_FILETRANS, &CRemoteClientDlg::OnBnClickedFiletrans)
-ON_BN_CLICKED(IDC_REMOTECTRL, &CRemoteClientDlg::OnBnClickedRemotectrl)
+	ON_BN_CLICKED(IDC_FILETRANS, &CRemoteClientDlg::OnBnClickedFiletrans)
+	ON_BN_CLICKED(IDC_REMOTECTRL, &CRemoteClientDlg::OnBnClickedRemotectrl)
 END_MESSAGE_MAP()
 
 
@@ -185,5 +182,5 @@ void CRemoteClientDlg::OnBnClickedRemotectrl()
 	// TODO: 在此添加控件通知处理程序代码
 	UpdateData(TRUE);
 	TRACE("IP Address: %u.%u.%u.%u:%u\n", (ip >> 24) & 0xff, (ip >> 16) & 0xff, (ip >> 8) & 0xff, ip & 0xff, port);
-	EndDialog(0);
+	EndDialog(IDD_REMOTECTRL_DIALOG);
 }

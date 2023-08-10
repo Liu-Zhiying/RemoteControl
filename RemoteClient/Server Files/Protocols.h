@@ -1,15 +1,18 @@
 #ifndef __PROTOCOLS_H
 #define __PROTOCOLS_H
 
-#include "Crc.h"
+//#include "Crc.h"
 #include "FileOperations.h"
+#include "ScreenCapture.h"
 #include <stdint.h>
 #include <vector>
+#include <list>
 #include <string>
 
 using bytelen_t = size_t;
 using typeid_t = uint32_t;
 using flags_t = uint32_t;
+using CrcCode = uint32_t;
 
 class ContentConvertable
 {
@@ -31,14 +34,22 @@ public:
 		ReservedType = 0,
 		//FileOperationRequest 
 		FileOperationRequestType = 1,
-		//OperationResult
-		OperationResultType = 2,
+		//OperationAnswer
+		OperationAnswerType = 2,
 		//FileListResult
 		FileListResultType = 3,
 		//FileTransInfo
-		FileTransInfoType = 4,
+		FileOperationResponseType = 4,
 		//FileTransData
 		FileTransDataType = 5,
+		//WinKernelInfo
+		WinKernelInfoType = 6,
+		//截图数据，没有直接对应的类，使用ScreenImageTransHelper解析
+		ImageType = 7,
+		//CursorPos
+		CursorPosType = 8,
+		//没有包体和对应的数据类型，直接以id代表远程控制请求
+		RemoteControlRequest = 9,
 	};
 	//获取typeid
 	typeid_t getTypeId();
@@ -49,7 +60,7 @@ public:
 	//设置typeid和内容（直接设置内容）
 	Message& setContentAndTypeId(typeid_t typeId, bytelen_t byteLen, void* content);
 	//设置typeid和内容（类型转换到数据包）
-	Message& setContentAndTypeId(typeid_t typeId, ContentConvertable* content);
+	Message& setContentAndTypeId(typeid_t typeId, ContentConvertable& content);
 	//获取数据包（包括包头）
 	void* getRawMessagePtr();
 	//获取数据包（包括包头）的长度I（rawMsg.size()方式）
@@ -70,14 +81,29 @@ private:
 	std::vector<uint8_t> rawMsg;
 	//获取数据包（包括包头）的长度I（*((bytelen_t*)&rawMsg[sizeof(typeid_t)])）
 	bytelen_t getContentByteLenInRawMsg();
+	//设置typeid
+	void setTypeId(typeid_t id);
+	void setContentByteLen(size_t byteLen);
 	//读写帮助类
-	friend class MessageReaderHelper;
-	friend class MessageWriterHelper;
+	friend class MessageReadHelper;
+	friend class MessageWriteHelper;
+	//远程桌面的图像传输帮助类，用于把图像数据填充到Message对象
+	friend class ScreenImageTransHelper;
 };
 
-#define READWRITE_FLAG_FALED 0x1
-#define READWRITE_FLAG_WRITE 0x2
-#define READWRITE_FLAG_FINISHED 0x4
+enum ReadWriteFlags
+{
+	Failed = 0x1,
+	Write = 0x2,
+	Finished = 0x4,
+};
+
+enum ReadWriteFailedReason
+{
+	NoError = 0,
+	CrcError = 1,
+	Imcomplete = 2
+};
 
 struct ReadWriteOperation
 {
@@ -89,15 +115,16 @@ struct ReadWriteOperation
 	flags_t flags;
 };
 
-class MessageWriterHelper
+class MessageWriteHelper
 {
 	Message* message;
 	bytelen_t curPos;
 	flags_t flags;
+	flags_t reason;
 public:
-	MessageWriterHelper() : message(NULL), curPos(0), flags(0) {}
+	MessageWriteHelper() : message(NULL), curPos(0), flags(0) {}
 	//初始化写入的消息
-	void initMessage(Message* msg);
+	void initMessage(Message& msg);
 	//获取下一个写入任务
 	ReadWriteOperation getNextWriteOperation();
 	//对getNextWriteTask的反馈，执行之后会刷新getNextWriteTask的返回值
@@ -107,27 +134,35 @@ public:
 	Message* getMessage();
 	//获取当前的flags
 	flags_t getFlags();
+	//获取错误原因
+	flags_t getFailedReason();
 };
 
-class MessageReaderHelper
+class MessageReadHelper
 {
 	Message* message;
 	bytelen_t curPos;
 	flags_t flags;
+	flags_t reason;
 public:
-	MessageReaderHelper() : message(NULL), curPos(0), flags(0) {}
+	MessageReadHelper() : message(NULL), curPos(0), flags(0) {}
 	//初始化要读取的Message，有内容会清空（注意这个Message是要被修改的）
-	void initMessage(Message* msg);
+	void initMessage(Message& msg);
 	//获取下一个任务
 	ReadWriteOperation getNextReadOperation();
 	//对getNextReadTask的反馈，执行之后会刷新getNextWriteTask的返回值
-	//返回值true代表完成
+	//返回值true代表完成或者数据出错
 	bool readOperationFeedback(bytelen_t readLen, bool failed);
 	//获取要写入的Message的指针
 	Message* getMessage();
 	//获取当前的flags
 	flags_t getFlags();
+	//获取错误原因
+	flags_t getFailedReason();
 };
+
+void ReadAMessage(Message& msg, MessageReadHelper& recver, SOCKET clientSock);
+void WriteAMessage(Message& msg, MessageWriteHelper& sender, SOCKET clientSock);
 
 enum FileOperations
 {
@@ -150,12 +185,20 @@ enum FileTypes
 //			dest（c风格宽字符串）
 struct FileOperationRequest : public ContentConvertable
 {
+	enum FileOperationFlags
+	{
+		ShowProgess = 0x1,
+	};
+
 	struct Verb
 	{
 		flags_t operation;
 		flags_t fileType;
+		//进度通知
+		flags_t flags;
 	public:
-		Verb() : operation(FileOperations::List), fileType(FileTypes::SingleFile) {}
+		Verb() : operation(FileOperations::List),
+			fileType(FileTypes::SingleFile), flags(0) {}
 	};
 
 	Verb verb;
@@ -169,15 +212,19 @@ struct FileOperationRequest : public ContentConvertable
 //操作结果（这个结构非常简单，不需要转换（ContentConvertable））
 //原始数据包 结构：
 //			operationResult
-struct OperationResult
+//			win32ErrCode
+struct OperationAnswer
 {
-	enum OperationStatus
+	enum OperationAnswers
 	{
 		Success = 0,
 		Failed = 1,
-		Cancel = 2
+		Cancel = 2,
+		Retry = 3,
+		Skip = 4,
 	};
-	flags_t operationResult;
+	flags_t operationAnswer;
+	flags_t win32ErrCode;
 };
 //文件列表
 //原始数据包 结构：
@@ -198,19 +245,27 @@ struct OperationResult
 //			FileInfoRaw[infos.size()]
 struct FileListResult : ContentConvertable
 {
-	std::vector<FileInfo> infos;
+	std::list<FileInfo> infos;
 	virtual bytelen_t getRawDataByteLen();
 	virtual bool parseFromRawData(void* rawData, size_t byteLen);
 	virtual void parseToRawData(void* rawData, size_t byteLen);
 };
 //文件传输信息（传输文件的第一个数据包，表示文件名，类型，大小）用于传输准备
-struct FileTransInfo : ContentConvertable
+struct FileOperationResponse : ContentConvertable
 {
-	struct SizeAndType
+	enum FileOperationResponseStatus
 	{
-		filelen_t totalByteLen;
-		flags_t fileType;
-	} sizeAndType;
+		Ok = 0x0,
+		Failed = 0x1,
+		CanRetry = 0x2,
+	};
+	struct BasicInfoType
+	{
+		//进度通知
+		flags_t status;
+		flags_t directory;
+		BasicInfoType() : status(FileOperationResponse::Ok), directory(0) {}
+	} basicInfo;
 	std::wstring fileName;
 	virtual bytelen_t getRawDataByteLen();
 	virtual bool parseFromRawData(void* rawData, size_t byteLen);
@@ -224,6 +279,38 @@ struct FileTransData : ContentConvertable
 	virtual bytelen_t getRawDataByteLen();
 	virtual bool parseFromRawData(void* rawData, size_t byteLen);
 	virtual void parseToRawData(void* rawData, size_t byteLen);
+};
+struct WinKernelInfo
+{
+	enum WinArch
+	{
+		UNKNOWN = 0,
+		X86 = 1,
+		X64 = 2,
+		ARM32 = 3,
+		ARM64 = 4,
+		IA64 = 5
+	};
+	flags_t arch;
+	uint32_t kernelMajorVer;
+	uint32_t kernelMinorVer;
+};
+//截图图像数据帮助类
+class ScreenImageTransHelper
+{
+public:
+	static bool fillMessageWithImage(Message& msg, ScreenCapture& capturer);
+	static bool getFrontInfoInMessage(Message& msg, uint32_t* pWidth, uint32_t* pHeight,
+		uint32_t* pX, uint32_t* pY);
+	static void* getImageRawDataInMessage(Message& msg, size_t* pByteLen);
+private:
+	static uint8_t* messageAllocCallback(size_t byteLen, void* param);
+};
+//鼠标位置
+struct CursorPos
+{
+	uint32_t x;
+	uint32_t y;
 };
 
 #endif

@@ -237,11 +237,11 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 	request.parseFromRawData(msg.getContentPtr(), msg.getContentByteLen());
 	switch (request.verb.operation)
 	{
-	case FileOperations::List:
+	case FileOperationRequest::FileOperations::List:
 	{
 		return DealListFileOperationRequest(request, clientSock);
 	}
-	case FileOperations::Delete:
+	case FileOperationRequest::FileOperations::Delete:
 	{
 		return DealDeleteFileOperationRequest(request, clientSock);
 	}
@@ -315,7 +315,7 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 				ULONGLONG start = GetTickCount64();
 
 				ScreenImageTransHelper::fillMessageWithImage(msg,
-					ScreenCapture::GetInstance());
+					ScreenCapture::getInstance());
 
 				ULONGLONG end = GetTickCount64() - start;
 

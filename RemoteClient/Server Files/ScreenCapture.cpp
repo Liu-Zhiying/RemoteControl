@@ -2,7 +2,7 @@
 #include "dbgprint.h"
 #include <turbojpeg.h>
 
-bool ScreenCapture::DrawCursor(UINT* cursorX, UINT* cursorY)
+bool ScreenCapture::drawCursor(UINT* cursorX, UINT* cursorY)
 {
 	CURSORINFO cursorInfo = {};
 	cursorInfo.cbSize = sizeof cursorInfo;
@@ -74,7 +74,7 @@ bool ScreenCapture::init()
 
 		return true;
 	} while (false);
-	Deinit();
+	deinit();
 	return false;
 }
 
@@ -83,18 +83,18 @@ bool ScreenCapture::isInited()
 	return pDirectXObj != NULL && pDevice != NULL && pSurface != NULL;
 }
 
-bool ScreenCapture::CaptureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFORMAT format)
+bool ScreenCapture::captureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFORMAT format)
 {
 	if (!isInited() || pwszFileName == NULL)
 		return false;
 	if (FAILED(pDevice->GetFrontBufferData(0, pSurface)))
 		return false;
-	if (!DrawCursor(NULL, NULL))
+	if (!drawCursor(NULL, NULL))
 		return false;
 	return !FAILED(D3DXSaveSurfaceToFileW(pwszFileName, format, pSurface, NULL, NULL));
 }
 
-bool ScreenCapture::Capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
+bool ScreenCapture::capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
 {
 	if (!isInited())
 		return false;
@@ -117,7 +117,7 @@ bool ScreenCapture::Capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pRe
 
 		D3DSURFACE_DESC _desc = {};
 
-		if (!DrawCursor(cursorX, cursorY))
+		if (!drawCursor(cursorX, cursorY))
 			break;
 
 		if (FAILED(pSurface->GetDesc(&_desc)))
@@ -172,7 +172,7 @@ bool ScreenCapture::Capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pRe
 	return success;
 }
 
-void ScreenCapture::Deinit()
+void ScreenCapture::deinit()
 {
 	if (pSurface != NULL)
 	{
@@ -195,7 +195,7 @@ void ScreenCapture::Deinit()
 
 ScreenCapture::~ScreenCapture()
 {
-	Deinit();
+	deinit();
 }
 
 ScreenCapture ScreenCapture::capturer;

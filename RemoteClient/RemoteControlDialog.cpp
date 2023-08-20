@@ -25,10 +25,10 @@ bool ReadJpegUsingLibJpegTurbo(UINT32* dest, LPVOID pJpeg, SIZE_T pJpegByteLen)
 		if (handle == NULL)
 			break;
 
-		if (tjDecompressHeader(handle, (unsigned char*)pJpeg, pJpegByteLen, &width, &height))
+		if (tjDecompressHeader(handle, (unsigned char*)pJpeg, (unsigned long)pJpegByteLen, &width, &height))
 			break;
 
-		if (tjDecompress2(handle, (unsigned char*)pJpeg, pJpegByteLen,
+		if (tjDecompress2(handle, (unsigned char*)pJpeg, (unsigned long)pJpegByteLen,
 			(unsigned char*)dest, width, 0, height, TJPF_RGBA, TJFLAG_FASTDCT))
 			break;
 
@@ -179,8 +179,8 @@ BOOL CRemoteControlDialog::OnInitDialog()
 		clientRect.right = 1920;
 		clientRect.bottom = 1080;
 		AdjustWindowRectEx(&clientRect,
-			GetWindowLongPtr(*this, GWL_STYLE), FALSE,
-			GetWindowLongPtr(*this, GWL_EXSTYLE));
+			(DWORD)GetWindowLongPtr(*this, GWL_STYLE), FALSE,
+			(DWORD)GetWindowLongPtr(*this, GWL_EXSTYLE));
 
 		SetWindowPos(NULL, 0, 0, clientRect.right - clientRect.left
 			, clientRect.bottom - clientRect.top, SWP_NOMOVE);
@@ -284,8 +284,8 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 			clientTargetRect.right = 100;
 			clientTargetRect.bottom = 100;
 
-			AdjustWindowRectEx(&clientTargetRect, GetWindowLongPtr(*this, GWL_STYLE),
-				FALSE, GetWindowLongPtr(*this, GWL_EXSTYLE));
+			AdjustWindowRectEx(&clientTargetRect, (DWORD)GetWindowLongPtr(*this, GWL_STYLE),
+				FALSE, (DWORD)GetWindowLongPtr(*this, GWL_EXSTYLE));
 
 			screenRect.right = GetSystemMetrics(SM_CXFULLSCREEN)
 				- (clientTargetRect.right - clientTargetRect.left);
@@ -309,12 +309,12 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 				if (targetPrecent > desktopPrecent)
 				{
 					tempHeight = screenRect.bottom;
-					tempWidth = (double)tempHeight / targetPrecent;
+					tempWidth = (INT)((double)tempHeight / targetPrecent);
 				}
 				else
 				{
 					tempWidth = screenRect.right;
-					tempHeight = (double)tempWidth * targetPrecent;
+					tempHeight = (INT)((double)tempWidth * targetPrecent);
 				}
 
 				clientTargetRect.right = tempWidth;
@@ -323,8 +323,8 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 				clientTargetRect.top = 0;
 			}
 
-			AdjustWindowRectEx(&clientTargetRect, GetWindowLongPtr(*this, GWL_STYLE),
-				FALSE, GetWindowLongPtr(*this, GWL_EXSTYLE));
+			AdjustWindowRectEx(&clientTargetRect, (DWORD)GetWindowLongPtr(*this, GWL_STYLE),
+				FALSE, (DWORD)GetWindowLongPtr(*this, GWL_EXSTYLE));
 
 			clientTargetRect.right = (clientTargetRect.right - clientTargetRect.left);
 			clientTargetRect.bottom = (clientTargetRect.bottom - clientTargetRect.top);

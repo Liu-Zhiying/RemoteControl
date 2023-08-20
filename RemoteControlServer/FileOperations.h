@@ -30,12 +30,6 @@ public:
 		Cancel = 1,
 		Retry = 2
 	};
-	enum CallReason
-	{
-		ToDoNext = 1,
-		Done = 2,
-		Failed = 3
-	};
 	//下一个通知
 	//除非返回 Cancel 否则继续删除
 	virtual CallFeedback DoNextNotice(LPCWSTR pFileName, bool isDirectory) = 0;

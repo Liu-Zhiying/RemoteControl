@@ -20,9 +20,9 @@ public:
 	// 获取转换数据包的长度
 	virtual bytelen_t getRawDataByteLen() = 0;
 	// 从数据包转换到类型
-	virtual bool parseFromRawData(void* rawData, size_t byteLen) = 0;
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) = 0;
 	// 转换到数据包
-	virtual void parseToRawData(void* rawData, size_t byteLen) = 0;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) = 0;
 };
 
 class Message
@@ -48,8 +48,8 @@ public:
 		ImageType = 7,
 		//CursorPos
 		CursorPosType = 8,
-		//没有包体和对应的数据类型，直接以id代表远程控制请求
-		RemoteControlRequest = 9,
+		//没有包体，代表发起远程控制
+		RemoteControlRequest,
 	};
 	//获取typeid
 	typeid_t getTypeId();
@@ -83,7 +83,7 @@ private:
 	bytelen_t getContentByteLenInRawMsg();
 	//设置typeid
 	void setTypeId(typeid_t id);
-	void setContentByteLen(size_t byteLen);
+	void setContentByteLen(bytelen_t byteLen);
 	//读写帮助类
 	friend class MessageReadHelper;
 	friend class MessageWriteHelper;
@@ -111,7 +111,7 @@ struct ReadWriteOperation
 	void* dataStart;
 	//数据的长度
 	bytelen_t dataByteLen;
-	//标志（READWRITE_FLAG_*）
+	//标志（ReadWriteFlags）
 	flags_t flags;
 };
 
@@ -164,20 +164,7 @@ public:
 void ReadAMessage(Message& msg, MessageReadHelper& recver, SOCKET clientSock);
 void WriteAMessage(Message& msg, MessageWriteHelper& sender, SOCKET clientSock);
 
-enum FileOperations
-{
-	List = 1,
-	Download = 2,
-	Upload = 3,
-	Delete = 4,
-	Move = 5,
-};
-enum FileTypes
-{
-	SingleFile = 1,
-	Directory = 2,
-	Link = 3,
-};
+
 //文件操作请求
 //原始数据包 结构：
 //			verb
@@ -185,6 +172,23 @@ enum FileTypes
 //			dest（c风格宽字符串）
 struct FileOperationRequest : public ContentConvertable
 {
+
+	enum FileOperations
+	{
+		List = 1,
+		Download = 2,
+		Upload = 3,
+		Delete = 4,
+		Move = 5,
+	};
+
+	enum FileTypes
+	{
+		SingleFile = 1,
+		Directory = 2,
+		Link = 3,
+	};
+
 	enum FileOperationFlags
 	{
 		ShowProgess = 0x1,
@@ -205,9 +209,9 @@ struct FileOperationRequest : public ContentConvertable
 	std::wstring src;
 	std::wstring dest;
 
-	virtual size_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, size_t byteLen);
-	virtual void parseToRawData(void* rawData, size_t byteLen);
+	virtual bytelen_t getRawDataByteLen();
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
 };
 //操作结果（这个结构非常简单，不需要转换（ContentConvertable））
 //原始数据包 结构：
@@ -247,8 +251,8 @@ struct FileListResult : ContentConvertable
 {
 	std::list<FileInfo> infos;
 	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, size_t byteLen);
-	virtual void parseToRawData(void* rawData, size_t byteLen);
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
 };
 //文件传输信息（传输文件的第一个数据包，表示文件名，类型，大小）用于传输准备
 struct FileOperationResponse : ContentConvertable
@@ -268,8 +272,8 @@ struct FileOperationResponse : ContentConvertable
 	} basicInfo;
 	std::wstring fileName;
 	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, size_t byteLen);
-	virtual void parseToRawData(void* rawData, size_t byteLen);
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
 };
 //文件传输数据（传输文件的类容）
 struct FileTransData : ContentConvertable
@@ -277,8 +281,8 @@ struct FileTransData : ContentConvertable
 	filelen_t startIndex;
 	std::vector<uint8_t> data;
 	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, size_t byteLen);
-	virtual void parseToRawData(void* rawData, size_t byteLen);
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
 };
 struct WinKernelInfo
 {
@@ -300,11 +304,11 @@ class ScreenImageTransHelper
 {
 public:
 	static bool fillMessageWithImage(Message& msg, ScreenCapture& capturer);
-	static bool getFrontInfoInMessage(Message& msg, uint32_t* pWidth, uint32_t* pHeight,
-		uint32_t* pX, uint32_t* pY);
-	static void* getImageRawDataInMessage(Message& msg, size_t* pByteLen);
+	static bool getFrontInfoInMessage(Message& msg, int32_t* pWidth, int32_t* pHeight,
+		int32_t* pX, int32_t* pY);
+	static void* getImageRawDataInMessage(Message& msg, bytelen_t* pByteLen);
 private:
-	static uint8_t* messageAllocCallback(size_t byteLen, void* param);
+	static uint8_t* messageAllocCallback(bytelen_t byteLen, void* param);
 };
 //鼠标位置
 struct CursorPos

@@ -39,11 +39,10 @@ private:
 		typeid_t msgTypeId;
 	};
 
-	static ClientSocket::DealEntryInfo dealEntries[2];
+	static DealEntryInfo dealEntries[2];
 
 	bool DealDeleteFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 	bool DealListFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
-
 
 };
 

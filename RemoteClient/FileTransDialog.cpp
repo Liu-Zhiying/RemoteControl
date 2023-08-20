@@ -215,7 +215,7 @@ void CFileTransDialog::CFileOperationController::BeginUpdateFileList(CString new
 	//更新状态
 	dlg.statusText.SetWindowText((_T("List ") + request.dest).c_str());
 
-	request.verb.operation = FileOperations::List;
+	request.verb.operation = FileOperationRequest::FileOperations::List;
 
 	Message* sendMsg = CREATE_EMPTY_MESSAGE();
 	sendMsg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
@@ -238,7 +238,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 		if (!isListDir)
 		{
 			FileOperationRequest request;
-			request.verb.operation = FileOperations::List;
+			request.verb.operation = FileOperationRequest::FileOperations::List;
 			isListDir = true;
 			auto itor = result.infos.cbegin();
 			if (itor != result.infos.cend() && itor->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)

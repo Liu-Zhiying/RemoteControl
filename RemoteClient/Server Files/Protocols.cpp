@@ -105,7 +105,7 @@ void Message::setTypeId(typeid_t id)
 		*((typeid_t*)&rawMsg[0]) = id;
 }
 
-void Message::setContentByteLen(size_t byteLen)
+void Message::setContentByteLen(bytelen_t byteLen)
 {
 	rawMsg.resize(sizeof(typeid_t) + sizeof(bytelen_t) + byteLen + sizeof(CrcCode));
 	*(bytelen_t*)(&rawMsg[0] + sizeof(typeid_t)) = byteLen;
@@ -235,13 +235,13 @@ flags_t MessageReadHelper::getFailedReason()
 	return reason;
 }
 
-size_t FileOperationRequest::getRawDataByteLen()
+bytelen_t FileOperationRequest::getRawDataByteLen()
 {
 	return (src.size() + 1) * sizeof src[0] + (dest.size() + 1) * sizeof dest[0]
 		+ sizeof(Verb);
 }
 
-bool FileOperationRequest::parseFromRawData(void* rawData, size_t byteLen)
+bool FileOperationRequest::parseFromRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < sizeof(Verb) + 2 * sizeof(std::wstring::value_type))
 		return false;
@@ -268,7 +268,7 @@ bool FileOperationRequest::parseFromRawData(void* rawData, size_t byteLen)
 	return true;
 }
 
-void FileOperationRequest::parseToRawData(void* rawData, size_t byteLen)
+void FileOperationRequest::parseToRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -291,7 +291,7 @@ bytelen_t FileListResult::getRawDataByteLen()
 	return result;
 }
 
-bool FileListResult::parseFromRawData(void* rawData, size_t byteLen)
+bool FileListResult::parseFromRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || !byteLen)
 		return false;
@@ -320,7 +320,7 @@ bool FileListResult::parseFromRawData(void* rawData, size_t byteLen)
 	return true;
 }
 
-void FileListResult::parseToRawData(void* rawData, size_t byteLen)
+void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -347,7 +347,7 @@ bytelen_t FileTransData::getRawDataByteLen()
 	return sizeof(bytelen_t) * 2 + data.size() * data[0];
 }
 
-bool FileTransData::parseFromRawData(void* rawData, size_t byteLen)
+bool FileTransData::parseFromRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < sizeof startIndex + sizeof(bytelen_t))
 		return false;
@@ -366,7 +366,7 @@ bool FileTransData::parseFromRawData(void* rawData, size_t byteLen)
 	return true;
 }
 
-void FileTransData::parseToRawData(void* rawData, size_t byteLen)
+void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -384,7 +384,7 @@ bytelen_t FileOperationResponse::getRawDataByteLen()
 	return sizeof basicInfo + (fileName.size() + 1) * sizeof fileName[0];
 }
 
-bool FileOperationResponse::parseFromRawData(void* rawData, size_t byteLen)
+bool FileOperationResponse::parseFromRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen <= sizeof basicInfo)
 		return false;
@@ -400,7 +400,7 @@ bool FileOperationResponse::parseFromRawData(void* rawData, size_t byteLen)
 	return true;
 }
 
-void FileOperationResponse::parseToRawData(void* rawData, size_t byteLen)
+void FileOperationResponse::parseToRawData(void* rawData, bytelen_t byteLen)
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -414,7 +414,7 @@ bool ScreenImageTransHelper::fillMessageWithImage(Message & msg, ScreenCapture &
 	D3DSURFACE_DESC dest;
 	uint32_t cursorX = 0, cursorY = 0;
 	uint8_t* pResult = NULL;
-	bool result = capturer.Capture(&dest, &byteLen, &pResult, &cursorX, &cursorY, &ScreenImageTransHelper::messageAllocCallback, &msg);
+	bool result = capturer.capture(&dest, &byteLen, &pResult, &cursorX, &cursorY, &ScreenImageTransHelper::messageAllocCallback, &msg);
 	if (result)
 	{
 		byteLen += 4 * sizeof(uint32_t);
@@ -437,8 +437,8 @@ bool ScreenImageTransHelper::fillMessageWithImage(Message & msg, ScreenCapture &
 	return result;
 }
 
-bool ScreenImageTransHelper::getFrontInfoInMessage(Message& msg, uint32_t* pWidth, uint32_t* pHeight,
-	uint32_t* pX, uint32_t* pY)
+bool ScreenImageTransHelper::getFrontInfoInMessage(Message& msg, int32_t* pWidth, int32_t* pHeight,
+	int32_t* pX, int32_t* pY)
 {
 	if (msg.getTypeId() == Message::MessageTypeIds::ImageType
 		&& msg.getContentByteLen() > 4 * sizeof(uint32_t))
@@ -457,7 +457,7 @@ bool ScreenImageTransHelper::getFrontInfoInMessage(Message& msg, uint32_t* pWidt
 	return false;
 }
 
-void* ScreenImageTransHelper::getImageRawDataInMessage(Message& msg, size_t* pByteLen)
+void* ScreenImageTransHelper::getImageRawDataInMessage(Message& msg, bytelen_t* pByteLen)
 {
 	if (msg.getTypeId() == Message::MessageTypeIds::ImageType
 		&& msg.getContentByteLen() > 4 * sizeof(uint32_t))
@@ -469,7 +469,7 @@ void* ScreenImageTransHelper::getImageRawDataInMessage(Message& msg, size_t* pBy
 	return NULL;
 }
 
-uint8_t* ScreenImageTransHelper::messageAllocCallback(size_t byteLen, void* param)
+uint8_t* ScreenImageTransHelper::messageAllocCallback(bytelen_t byteLen, void* param)
 {
 	Message* pMsg = (Message*)param;
 	pMsg->setContentByteLen(byteLen + 4 * sizeof(uint32_t));

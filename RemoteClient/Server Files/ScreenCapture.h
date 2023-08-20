@@ -12,15 +12,15 @@ class ScreenCapture
 	IDirect3DSurface9* pSurface;
 	static ScreenCapture capturer;
 	ScreenCapture() : pDirectXObj(NULL), pDevice(NULL), pSurface(NULL) {}
-	bool DrawCursor(UINT* corsorX, UINT* cursorY);
+	bool drawCursor(UINT* corsorX, UINT* cursorY);
 public:
-	static ScreenCapture& GetInstance() { return capturer; }
+	static ScreenCapture& getInstance() { return capturer; }
 	using AllocMemCallback = LPBYTE(*)(size_t byteLen, void* param);
 	bool init();
 	bool isInited();
-	bool CaptureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFORMAT format);
-	bool Capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param);
-	void Deinit();
+	bool captureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFORMAT format);
+	bool capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param);
+	void deinit();
 	~ScreenCapture();
 };
 

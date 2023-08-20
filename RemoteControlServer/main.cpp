@@ -23,4 +23,5 @@ int main(int argc, char** argv)
 		sock.startListen(9000);
 	}
 		
+	return 0;
 }

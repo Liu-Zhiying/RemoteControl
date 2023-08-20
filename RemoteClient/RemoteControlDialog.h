@@ -40,20 +40,16 @@ public:
 	class CRemoteControlController : public CControllerBase
 	{
 	public:
-		CRemoteControlDialog& dlg;
-
 		CRemoteControlController(CRemoteControlDialog& _dlg) : dlg(_dlg) {};
-
 		struct FrameInfo
 		{
-			UINT width;
-			UINT height;
-			UINT cursorX;
-			UINT cursorY;
+			INT width;
+			INT height;
+			INT cursorX;
+			INT cursorY;
 			UINT ms;
 			IDirect3DSurface9* pSurface;
 		};
-
 		void InsertNewFrame(FrameInfo& info)
 		{ 
 			buffer.push_back(info); 
@@ -110,5 +106,6 @@ public:
 
 	private:
 		std::list<FrameInfo> buffer;
+		CRemoteControlDialog& dlg;
 	} remoteControlController;
 };

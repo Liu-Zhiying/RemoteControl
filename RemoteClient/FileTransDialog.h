@@ -80,6 +80,4 @@ private:
 		bool CanDoOperation() { return opt != Operations::NoOperation; }
 		bool DoOperation();
 	} fileOperationController;
-public:
-	
 };

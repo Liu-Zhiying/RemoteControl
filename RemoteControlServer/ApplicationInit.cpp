@@ -38,7 +38,7 @@ Application::Application()
 	}
 
 	//检查是否能远控（是否可以截取屏幕）
-	if (!ScreenCapture::GetInstance().init())
+	if (!ScreenCapture::getInstance().init())
 	{
 		MessageBoxW(NULL, L"DirectX initilization failed, can not use remote control function", L"Warning", MB_OK);
 	}

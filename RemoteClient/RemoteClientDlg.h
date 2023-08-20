@@ -34,7 +34,6 @@ protected:
 public:
 	int port;
 	DWORD ip;
-public:
 	afx_msg void OnBnClickedFiletrans();
 	afx_msg void OnBnClickedRemotectrl();
 };

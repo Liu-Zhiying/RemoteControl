@@ -136,15 +136,15 @@ bool DeleteFileTreeWithCallbackImpl(std::wstring& root, LPCWSTR sub, DWORD& dwEr
 						callback.DoneNotice(newFull.c_str(), false);
 						break;
 					}
-					else if (callback.FailedNotice(newFull.c_str(), false, dwErrCode)
-						!= IOperationCallback::CallFeedback::Retry)
+					else
 					{
-						break;
+						feedback = callback.FailedNotice(newFull.c_str(), false, dwErrCode);
+						if (feedback != IOperationCallback::CallFeedback::Retry)
+							break;
 					}
-
-					if (!deleteResult)
-						break;
 				}
+				if (!deleteResult && dwErrCode != ERROR_FILE_NOT_FOUND)
+					break;
 			}
 		}
 		else

@@ -70,7 +70,7 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 		FileOperationRequest request;
 		request.dest = *itor;
 		request.verb.flags = FileOperationRequest::FileOperationFlags::ShowProgess;
-		request.verb.operation = FileOperations::Delete;
+		request.verb.operation = FileOperationRequest::FileOperations::Delete;
 
 		Message* msg = CREATE_EMPTY_MESSAGE();
 		msg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
@@ -161,7 +161,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 					FileOperationRequest request;
 					request.dest = *itor;
 					request.verb.flags = FileOperationRequest::FileOperationFlags::ShowProgess;
-					request.verb.operation = FileOperations::Delete;
+					request.verb.operation = FileOperationRequest::FileOperations::Delete;
 
 					Message* sndMsg = CREATE_EMPTY_MESSAGE();
 					sndMsg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);

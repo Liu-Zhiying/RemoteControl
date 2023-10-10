@@ -1,6 +1,7 @@
 #include "ScreenCapture.h"
 #include "dbgprint.h"
 #include <turbojpeg.h>
+#include <cryptopp/crc.h>
 
 bool ScreenCapture::DrawCursor(UINT* cursorX, UINT* cursorY)
 {
@@ -198,4 +199,72 @@ ScreenCapture::~ScreenCapture()
 	deinit();
 }
 
-ScreenCapture ScreenCapture::capturer;
+
+bool ScreenImageTransHelper::fillMessageWithImage(Message& msg, ScreenCapture& capturer)
+{
+	bytelen_t byteLen;
+	D3DSURFACE_DESC dest;
+	uint32_t cursorX = 0, cursorY = 0;
+	uint8_t* pResult = NULL;
+	bool result = capturer.capture(&dest, &byteLen, &pResult, &cursorX, &cursorY, &ScreenImageTransHelper::messageAllocCallback, &msg);
+	if (result)
+	{
+
+		uint32_t* pFront = (uint32_t*)msg.getContentPtr();
+		pFront[0] = dest.Width;
+		pFront[1] = dest.Height;
+		pFront[2] = cursorX;
+		pFront[3] = cursorY;
+		msg.setTypeId(Message::MessageTypeIds::MT_ImageType);
+		msg.setCrc32();
+	}
+	else
+	{
+		msg.setContentByteLen(0);
+	}
+	return result;
+}
+
+bool ScreenImageTransHelper::getFrontInfoInMessage(Message& msg, int32_t* pWidth, int32_t* pHeight,
+	int32_t* pX, int32_t* pY)
+{
+	bytelen_t contentLen = 0;
+	if (msg.getTypeId() == Message::MessageTypeIds::MT_ImageType
+		&& msg.getContentByteLen() > 4 * sizeof(uint32_t))
+	{
+		uint32_t* pFront = (uint32_t*)msg.getContentPtr();
+		if (pWidth != NULL)
+			*pWidth = pFront[0];
+		if (pHeight != NULL)
+			*pHeight = pFront[1];
+		if (pX != NULL)
+			*pX = pFront[2];
+		if (pY != NULL)
+			*pY = pFront[3];
+		return true;
+	}
+	return false;
+}
+
+void* ScreenImageTransHelper::getImageRawDataInMessage(Message& msg, bytelen_t* pByteLen)
+{
+	void* pContent = msg.getContentPtr();
+	bytelen_t contentLen = msg.getContentByteLen();
+
+	if (msg.getTypeId() == Message::MessageTypeIds::MT_ImageType
+		&& contentLen > 4 * sizeof(uint32_t))
+	{
+		if (pByteLen != NULL)
+			*pByteLen = contentLen - 4 * sizeof(uint32_t);
+
+		return (uint8_t*)pContent + 4 * sizeof(uint32_t);
+	}
+	return NULL;
+}
+
+uint8_t* ScreenImageTransHelper::messageAllocCallback(bytelen_t byteLen, void* param)
+{
+	Message* pMsg = (Message*)param;
+	pMsg->setContentByteLen(byteLen + 4 * sizeof(uint32_t));
+	return (uint8_t*)pMsg->getContentPtr() + 4 * sizeof(uint32_t);
+}

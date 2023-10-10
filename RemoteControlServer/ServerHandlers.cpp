@@ -4,6 +4,7 @@
 #include "WinInfo.h"
 #include "dbgprint.h"
 #include "ApplicationInit.h"
+#include "Utils.h"
 #include <string>
 #include <algorithm>
 #include <process.h>
@@ -25,7 +26,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 
 		virtual CallFeedback DoNextNotice(LPCWSTR pFileName, bool isDirectory)
 		{
-			if (request->ShowProgess & FileOperationRequest::FileOperationFlags::ShowProgess)
+			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
 				if (syncVar == 4)
 					return CallFeedback::Cancel;
@@ -36,7 +37,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 		virtual void DoneNotice(LPCWSTR pFileName, bool isDirectory)
 		{
 			DefaultOperationCallback::DoneNotice(pFileName, isDirectory);
-			if (request->ShowProgess & FileOperationRequest::FileOperationFlags::ShowProgess)
+			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
 				this->pFileName = pFileName;
 				this->isDirectory = isDirectory;
@@ -51,7 +52,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 		virtual CallFeedback FailedNotice(LPCWSTR pFileName, bool isDirectory, DWORD dwErrCode)
 		{
 			DefaultOperationCallback::FailedNotice(pFileName, isDirectory, dwErrCode);
-			if (request->ShowProgess & FileOperationRequest::FileOperationFlags::ShowProgess)
+			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
 				this->pFileName = pFileName;
 				this->isDirectory = isDirectory;
@@ -79,101 +80,88 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 	} deleteObj(&request);
 
 	auto funcObj = [](void* param) -> unsigned
-	{
-		DeleteOperationObject* object = (DeleteOperationObject*)param;
-		object->DoDeleteOperation();
-		return 0;
-	};
+		{
+			DeleteOperationObject* object = (DeleteOperationObject*)param;
+			object->DoDeleteOperation();
+			return 0;
+		};
 
 	HANDLE threadHandle = (HANDLE)_beginthreadex(NULL, 16 * 1024 * 1024
 		, funcObj, &deleteObj, 0, NULL);
 
 	if (threadHandle != INVALID_HANDLE_VALUE && threadHandle != NULL)
 	{
-		DWORD threadExitCode = STILL_ACTIVE;
-		GetExitCodeThread(threadHandle, &threadExitCode);
-
 		Message msg;
 		MessageWriteHelper writer;
 
-		while (threadExitCode == STILL_ACTIVE)
+		WaitForSingleObject(threadHandle, INFINITE);
+
+		switch (deleteObj.syncVar)
 		{
-			switch (deleteObj.syncVar)
+		case 1:
+		{
+			FileOperationResponse response;
+			response.basicInfo.directory = deleteObj.isDirectory;
+			response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
+			response.fileName = deleteObj.pFileName;
+
+			msg.setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationResponseType, response);
+
+			if (!WriteAMessage(writer, msg, clientSock))
+				deleteObj.syncVar = 4;
+			else
+				deleteObj.syncVar = 0;
+			break;
+		}
+		case 2:
+		{
+			FileOperationResponse response;
+
+			MessageReadHelper reader;
+			response.basicInfo.directory = deleteObj.isDirectory;
+			response.basicInfo.status
+				= FileOperationResponse::FileOperationResponseStatus::FORS_Failed |
+				FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
+			response.fileName = deleteObj.pFileName;
+
+			msg.setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationResponseType, response);
+
+			if (!WriteAMessage(writer, msg, clientSock))
 			{
-			case 1:
-			{
-				FileOperationResponse response;
-				response.basicInfo.directory = deleteObj.isDirectory;
-				response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::Ok;
-				response.fileName = deleteObj.pFileName;
-
-				msg.setContentAndTypeId(Message::MessageTypeIds::FileOperationResponseType, response);
-
-				WriteAMessage(msg, writer, clientSock);
-
-				if (writer.getFlags() & ReadWriteFlags::Failed)
-					deleteObj.syncVar = 4;
-				else
-					deleteObj.syncVar = 0;
+				deleteObj.syncVar = 4;
 				break;
 			}
-			case 2:
+
+			if (!ReadAMessage(reader, msg, clientSock) ||
+				msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
 			{
-				FileOperationResponse response;
-
-				MessageReadHelper reader;
-				response.basicInfo.directory = deleteObj.isDirectory;
-				response.basicInfo.status
-					= FileOperationResponse::FileOperationResponseStatus::Failed |
-					FileOperationResponse::FileOperationResponseStatus::CanRetry;
-				response.fileName = deleteObj.pFileName;
-
-				msg.setContentAndTypeId(Message::MessageTypeIds::FileOperationResponseType, response);
-
-				WriteAMessage(msg, writer, clientSock);
-
-				if (writer.getFlags() & ReadWriteFlags::Failed)
-				{
-					deleteObj.syncVar = 4;
-					break;
-				}
-
-				ReadAMessage(msg, reader, clientSock);
-
-				if (reader.getFlags() & ReadWriteFlags::Failed ||
-					msg.getTypeId() != Message::MessageTypeIds::OperationAnswerType)
-				{
-					deleteObj.syncVar = 4;
-					break;
-				}
-
-				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
-				if (answer->operationAnswer == OperationAnswer::OperationAnswers::Retry)
-					deleteObj.syncVar = 0;
-				else
-					deleteObj.syncVar = 3;
-
+				deleteObj.syncVar = 4;
 				break;
 			}
-			default:
-			{
-				break;
-			}
-			}
-			GetExitCodeThread(threadHandle, &threadExitCode);
+
+			OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+			if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+				deleteObj.syncVar = 0;
+			else
+				deleteObj.syncVar = 3;
+
+			break;
+		}
+		default:
+		{
+			break;
+		}
 		}
 		CloseHandle(threadHandle);
 
 		OperationAnswer answer = {};
 		answer.operationAnswer = deleteObj.done
-			? OperationAnswer::OperationAnswers::Success
-			: OperationAnswer::OperationAnswers::Failed;
+			? OperationAnswer::OperationAnswers::OA_Success
+			: OperationAnswer::OperationAnswers::OA_Failed;
 
-		msg.setContentAndTypeId(Message::MessageTypeIds::OperationAnswerType, sizeof answer, &answer);
+		msg.setContentAndTypeId(Message::MessageTypeIds::MT_OperationAnswerType, sizeof answer, &answer);
 
-		WriteAMessage(msg, writer, clientSock);
-
-		if (writer.getFlags() & ReadWriteFlags::Failed)
+		if (!WriteAMessage(writer, msg, clientSock))
 			return false;
 
 		return deleteObj.dwErrCode == ERROR_SUCCESS ||
@@ -187,7 +175,7 @@ bool ClientSocket::DealListFileOperationRequest(FileOperationRequest& request, S
 	FileListResult result;
 	Message sendMsg;
 
-	MessageWriteHelper msgSender;
+	MessageWriteHelper writer;
 	bool listSuccess = true;
 	bool success = true;
 	if (!request.dest.size())
@@ -206,27 +194,25 @@ bool ClientSocket::DealListFileOperationRequest(FileOperationRequest& request, S
 				result.infos.push_back(info);
 			}
 		}
-		sendMsg.setContentAndTypeId(Message::FileListResultType, result);
+		sendMsg.setContentAndTypeId(Message::MT_FileListResultType, result);
 	}
 	else
 	{
 		DWORD dwErrCode;
 		if (ListSubItems(request.dest.c_str(), result.infos, dwErrCode))
 		{
-			sendMsg.setContentAndTypeId(Message::FileListResultType, result);
+			sendMsg.setContentAndTypeId(Message::MT_FileListResultType, result);
 		}
 		else
 		{
 			OperationAnswer failedResult = {};
-			failedResult.operationAnswer = OperationAnswer::OperationAnswers::Failed;
+			failedResult.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
 			failedResult.win32ErrCode = dwErrCode;
-			sendMsg.setContentAndTypeId(Message::OperationAnswerType, sizeof failedResult, &failedResult);
+			sendMsg.setContentAndTypeId(Message::MT_OperationAnswerType, sizeof failedResult, &failedResult);
 		}
 	}
 
-	WriteAMessage(sendMsg, msgSender, clientSock);
-
-	if (msgSender.getFlags() & ReadWriteFlags::Failed)
+	if (!WriteAMessage(writer, sendMsg, clientSock))
 		success = false;
 
 	return success;
@@ -237,11 +223,11 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 	request.parseFromRawData(msg.getContentPtr(), msg.getContentByteLen());
 	switch (request.verb.operation)
 	{
-	case FileOperationRequest::FileOperations::List:
+	case FileOperationRequest::FileOperations::FO_List:
 	{
 		return DealListFileOperationRequest(request, clientSock);
 	}
-	case FileOperationRequest::FileOperations::Delete:
+	case FileOperationRequest::FileOperations::FO_Delete:
 	{
 		return DealDeleteFileOperationRequest(request, clientSock);
 	}
@@ -263,10 +249,10 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 	if (objectState != WAIT_OBJECT_0)
 	{
 		OperationAnswer answer = {};
-		MessageWriteHelper helper;
-		answer.operationAnswer = OperationAnswer::OperationAnswers::Failed;
+		MessageWriteHelper writer;
+		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
 		answer.win32ErrCode = GetLastError();
-		WriteAMessage(msg, helper, clientSock);
+		WriteAMessage(writer, msg, clientSock);
 	}
 	else
 	{
@@ -274,7 +260,7 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 		FD_SET fd_list = {};
 		Message recvMsg;
 		MessageReadHelper readHelper;
-		MessageWriteHelper writeHelper;
+		MessageWriteHelper writer;
 
 		readHelper.initMessage(recvMsg);
 		while (true)
@@ -293,13 +279,13 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 				if (!readHelper.readOperationFeedback(len, len <= 0 && WSAGetLastError() != EINTR))
 					break;
 			}
-			if (readHelper.getFlags() & ReadWriteFlags::Failed)
+			if (readHelper.getFlags() & ReadWriteFlags::RWF_Failed)
 				break;
-			else if (readHelper.getFlags() & ReadWriteFlags::Finished)
+			else if (readHelper.getFlags() & ReadWriteFlags::RWF_Finished)
 			{
 				switch (recvMsg.getTypeId())
 				{
-				case Message::MessageTypeIds::CursorPosType:
+				case Message::MessageTypeIds::MT_CursorPosType:
 				{
 					CursorPos* pPos = (CursorPos*)recvMsg.getContentPtr();
 					SetCursorPos(pPos->x, pPos->y);
@@ -321,9 +307,8 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 				printf("Image restore time used %lld\n", end);
 
-				writeHelper.initMessage(msg);
-				WriteAMessage(msg, writeHelper, clientSock);
-				if (writeHelper.getFlags() & ReadWriteFlags::Failed)
+				;
+				if (!WriteAMessage(writer, msg, clientSock))
 					break;
 			}
 		}
@@ -335,22 +320,20 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 void ClientSocket::RunHandler()
 {
 	Message recvMsg;
-	MessageReadHelper msgRecver;
+	MessageReadHelper reader;
 	bool continueLoop = true;
 	int recvLen = 0;
 	{
 		//发送服务器机器的系统信息
 		Message writeMsg;
-		MessageWriteHelper msgSender;
+		MessageWriteHelper writer;
 		WinKernelInfo kernelInfo = {};
 
 		GetWinKernelInfo(&kernelInfo.kernelMajorVer, &kernelInfo.kernelMinorVer, &kernelInfo.arch);
 
-		writeMsg.setContentAndTypeId(Message::MessageTypeIds::WinKernelInfoType, sizeof kernelInfo, &kernelInfo);
+		writeMsg.setContentAndTypeId(Message::MessageTypeIds::MT_WinKernelInfoType, sizeof kernelInfo, &kernelInfo);
 
-		WriteAMessage(writeMsg, msgSender, clientSock);
-
-		if (msgSender.getFlags() & ReadWriteFlags::Failed)
+		if (!WriteAMessage(writer, writeMsg, clientSock))
 		{
 			closesocket(clientSock);
 			return;
@@ -360,16 +343,15 @@ void ClientSocket::RunHandler()
 	do
 	{
 		//循环接收消息处理
-		ReadAMessage(recvMsg, msgRecver, clientSock);
 		//失败则打印失败原因
-		if (msgRecver.getFlags() & ReadWriteFlags::Failed)
+		if (!ReadAMessage(reader, recvMsg, clientSock))
 		{
-			switch (msgRecver.getFailedReason())
+			switch (reader.getFailedReason())
 			{
-			case ReadWriteFailedReason::CrcError:
+			case ReadWriteFailedReason::RWFR_CrcError:
 				dbgprintf("CRC Check Error!\n");
 				break;
-			case ReadWriteFailedReason::Imcomplete:
+			case ReadWriteFailedReason::RWFR_Imcomplete:
 				dbgprintf("IO read Error!\n");
 				break;
 			default:
@@ -388,7 +370,7 @@ void ClientSocket::RunHandler()
 			{
 				if (dealEntries[index].msgTypeId == id)
 				{
-					(this->*(dealEntries[index].pDealFunc))(recvMsg, 
+					(this->*(dealEntries[index].pDealFunc))(recvMsg,
 						clientSock, Application::getInstance().getLockMutex());
 					break;
 				}
@@ -401,8 +383,8 @@ void ClientSocket::RunHandler()
 
 ClientSocket::DealEntryInfo ClientSocket::dealEntries[2] =
 {
-	{ &DealFileOperationRequest, Message::MessageTypeIds::FileOperationRequestType },
-	{ &DealRemoteControlRequest, Message::MessageTypeIds::RemoteControlRequest }
+	{ &DealFileOperationRequest, Message::MessageTypeIds::MT_FileOperationRequestType },
+	{ &DealRemoteControlRequest, Message::MessageTypeIds::MT_RemoteControlRequest }
 };
 
 void ListenSocket::startListen(unsigned short port)

@@ -1,4 +1,5 @@
 #include "NetworkThreadEntry.h"
+#include "Server Files/Utils.h"
 #include <stdint.h>
 
 
@@ -44,7 +45,7 @@ unsigned NetworkThreadEtry(void* param)
 				if (msgRecver.readOperationFeedback(
 					operateLen, operateLen <= 0 && WSAGetLastError() != EINTR))
 				{
-					if (msgRecver.getFlags() & ReadWriteFlags::Failed)
+					if (msgRecver.getFlags() & ReadWriteFlags::RWF_Failed)
 					{
 						failed = true;
 						break;
@@ -121,7 +122,7 @@ unsigned NetworkThreadEtry(void* param)
 					} while (!msgSender.writeOperationFeedback(
 						operateLen, operateLen < 0 && WSAGetLastError() != EINTR));
 
-					if (msgSender.getFlags() & ReadWriteFlags::Failed)
+					if (msgSender.getFlags() & ReadWriteFlags::RWF_Failed)
 					{
 						failed = true;
 						continue;

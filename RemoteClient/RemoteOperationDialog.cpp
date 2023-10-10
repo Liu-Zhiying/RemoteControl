@@ -69,11 +69,11 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 
 		FileOperationRequest request;
 		request.dest = *itor;
-		request.verb.flags = FileOperationRequest::FileOperationFlags::ShowProgess;
-		request.verb.operation = FileOperationRequest::FileOperations::Delete;
+		request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
+		request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
 
 		Message* msg = CREATE_EMPTY_MESSAGE();
-		msg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
+		msg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
 
 		std::wstring statusText = L"Start delete " + *itor;
 		status.SetWindowText(statusText.c_str());
@@ -108,20 +108,20 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 	{
 		switch (msg->getTypeId())
 		{
-		case Message::MessageTypeIds::FileOperationResponseType:
+		case Message::MessageTypeIds::MT_FileOperationResponseType:
 		{
 			FileOperationResponse response;
 			response.parseFromRawData(msg->getContentPtr(), msg->getContentByteLen());
 
 			if (response.basicInfo.status &
-				FileOperationResponse::FileOperationResponseStatus::Ok)
+				FileOperationResponse::FileOperationResponseStatus::FORS_Ok)
 			{
 				std::wstring statusText = response.fileName + L" is Deleted";
 				status.SetWindowText(statusText.c_str());
 			}
 
 			if (response.basicInfo.status &
-				FileOperationResponse::FileOperationResponseStatus::CanRetry)
+				FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry)
 			{
 				std::wstring msgBoxText = L"Delete " + response.fileName
 					+ L" failed, retry?";
@@ -129,10 +129,10 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 				OperationAnswer answer = {};
 				answer.operationAnswer =
-					(ret == IDYES) ? OperationAnswer::Retry : OperationAnswer::Skip;
+					(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
 				Message* sndMsg = CREATE_EMPTY_MESSAGE();
 
-				sndMsg->setContentAndTypeId(Message::MessageTypeIds::OperationAnswerType,
+				sndMsg->setContentAndTypeId(Message::MessageTypeIds::MT_OperationAnswerType,
 					sizeof answer, &answer);
 
 				PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
@@ -140,12 +140,12 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 			break;
 		}
-		case Message::MessageTypeIds::OperationAnswerType:
+		case Message::MessageTypeIds::MT_OperationAnswerType:
 		{
 			OperationAnswer* pAnswer = (OperationAnswer*)msg->getContentPtr();
 			switch (pAnswer->operationAnswer)
 			{
-			case OperationAnswer::Success:
+			case OperationAnswer::OA_Success:
 			{
 				std::wstring statusText = *itor + L" is delete";
 				status.SetWindowText(statusText.c_str());
@@ -160,16 +160,16 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 				{
 					FileOperationRequest request;
 					request.dest = *itor;
-					request.verb.flags = FileOperationRequest::FileOperationFlags::ShowProgess;
-					request.verb.operation = FileOperationRequest::FileOperations::Delete;
+					request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
+					request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
 
 					Message* sndMsg = CREATE_EMPTY_MESSAGE();
-					sndMsg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
+					sndMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
 					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
 				}
 				break;
 			}
-			case OperationAnswer::Failed:
+			case OperationAnswer::OA_Failed:
 			{
 				std::wstring msgBoxText = L"Delete " + *itor
 					+ L" failed";

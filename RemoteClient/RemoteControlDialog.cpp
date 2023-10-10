@@ -6,10 +6,11 @@
 #include "ClientExt.h"
 #include "NetworkThreadEntry.h"
 #include "RemoteControlDialog.h"
+#include "Server Files/ScreenCapture.h"
 #include <d3d9.h>
 #include <d3dx9tex.h>
 #include <algorithm>
-#include "turbojpeg.h"
+#include <turbojpeg.h>
 
 bool ReadJpegUsingLibJpegTurbo(UINT32* dest, LPVOID pJpeg, SIZE_T pJpegByteLen)
 {
@@ -73,7 +74,7 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnThreadReady(WPARAM wPa
 	{
 		//开始请求远程桌面数据包更新
 		Message* pMessage = CREATE_EMPTY_MESSAGE();
-		pMessage->setContentAndTypeId(Message::MessageTypeIds::RemoteControlRequest, 0, NULL);
+		pMessage->setContentAndTypeId(Message::MessageTypeIds::MT_RemoteControlRequest, 0, NULL);
 		MessageSend(pMessage);
 		break;
 	}
@@ -99,7 +100,7 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 	Message* pMessage = (Message*)wParam;
 	if (pMessage != NULL)
 	{
-		if (pMessage->getTypeId() == Message::MessageTypeIds::ImageType)
+		if (pMessage->getTypeId() == Message::MessageTypeIds::MT_ImageType)
 		{
 			FrameInfo frameInfo = {};
 

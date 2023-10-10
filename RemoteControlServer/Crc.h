@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-typedef uint32_t CrcCode;
+typedef uint32_t crc32_t;
 
 enum CrcType
 {
@@ -11,6 +11,6 @@ enum CrcType
 	CRC32 = 2,
 };
 
-bool GenCrcCode(void* pData, size_t bytelen, CrcType type, CrcCode* result);
+bool GenCrcCode(void* pData, size_t bytelen, CrcType type, crc32_t* result);
 
 #endif

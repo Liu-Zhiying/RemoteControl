@@ -77,8 +77,8 @@
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
-    <IncludePath>$(IncludePath);D:\Apps\Microsoft DirectX SDK (June 2010)\Include</IncludePath>
-    <LibraryPath>D:\Apps\Microsoft DirectX SDK (June 2010)\Lib\x64;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(IncludePath);D:\Apps\DirextX9SDK\Include</IncludePath>
+    <LibraryPath>D:\Apps\DirextX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <LinkIncremental>true</LinkIncremental>
@@ -92,8 +92,8 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
-    <IncludePath>$(IncludePath);D:\Apps\Microsoft DirectX SDK (June 2010)\Include</IncludePath>
-    <LibraryPath>D:\Apps\Microsoft DirectX SDK (June 2010)\Lib\x64;$(LibraryPath)</LibraryPath>
+    <IncludePath>$(IncludePath);D:\Apps\DirextX9SDK\Include</IncludePath>
+    <LibraryPath>D:\Apps\DirextX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <ClCompile>
@@ -217,6 +217,7 @@
     <ClInclude Include="Server Files\FileOperations.h" />
     <ClInclude Include="Server Files\Protocols.h" />
     <ClInclude Include="Server Files\ScreenCapture.h" />
+    <ClInclude Include="Server Files\Utils.h" />
     <ClInclude Include="Server Files\WinInfo.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
@@ -230,8 +231,10 @@
     <ClCompile Include="RemoteClientDlg.cpp" />
     <ClCompile Include="RemoteOperationDialog.cpp" />
     <ClCompile Include="Server Files\Crc.cpp" />
+    <ClCompile Include="Server Files\FileOperations.cpp" />
     <ClCompile Include="Server Files\Protocols.cpp" />
     <ClCompile Include="Server Files\ScreenCapture.cpp" />
+    <ClCompile Include="Server Files\Utils.cpp" />
     <ClCompile Include="Server Files\WinInfo.cpp" />
   </ItemGroup>
   <ItemGroup>

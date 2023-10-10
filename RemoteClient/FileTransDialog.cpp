@@ -116,7 +116,7 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 		//如果在更新数据，消息包传递給数据更新函数
 		if (IsUpdating())
 			EndUpdateFileList(pMessage);
-		else if (pMessage->getTypeId() == Message::MessageTypeIds::WinKernelInfoType)
+		else if (pMessage->getTypeId() == Message::MessageTypeIds::MT_WinKernelInfoType)
 		{
 			WinKernelInfo* pRemoteKernelInfo = (WinKernelInfo*)pMessage->getContentPtr();
 			flags_t thisMachineArch;
@@ -215,10 +215,10 @@ void CFileTransDialog::CFileOperationController::BeginUpdateFileList(CString new
 	//更新状态
 	dlg.statusText.SetWindowText((_T("List ") + request.dest).c_str());
 
-	request.verb.operation = FileOperationRequest::FileOperations::List;
+	request.verb.operation = FileOperationRequest::FileOperations::FO_List;
 
 	Message* sendMsg = CREATE_EMPTY_MESSAGE();
-	sendMsg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
+	sendMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
 
 	MessageSend(sendMsg);
 }
@@ -228,7 +228,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 {
 	switch (pMsg->getTypeId())
 	{
-	case Message::FileListResultType:
+	case Message::MT_FileListResultType:
 	{
 
 		//获取结果
@@ -238,7 +238,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 		if (!isListDir)
 		{
 			FileOperationRequest request;
-			request.verb.operation = FileOperationRequest::FileOperations::List;
+			request.verb.operation = FileOperationRequest::FileOperations::FO_List;
 			isListDir = true;
 			auto itor = result.infos.cbegin();
 			if (itor != result.infos.cend() && itor->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
@@ -257,7 +257,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 			}
 
 			Message* sendMsg = CREATE_EMPTY_MESSAGE();
-			sendMsg->setContentAndTypeId(Message::MessageTypeIds::FileOperationRequestType, request);
+			sendMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
 
 			MessageSend(sendMsg);
 			break;
@@ -332,7 +332,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 		
 		break;
 	}
-	case Message::OperationAnswerType:
+	case Message::MT_OperationAnswerType:
 	{
 		dlg.MessageBox(_T("List file failed"), _T("Error"), MB_OK);
 

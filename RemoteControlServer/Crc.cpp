@@ -9,8 +9,8 @@ struct CrcAlgorithmInfo
 	const char* name;
 	uint64_t crcg;
 	size_t crcBitLen;
-	CrcCode initXorVal;
-	CrcCode resultXorVal;
+	crc32_t initXorVal;
+	crc32_t resultXorVal;
 	bool isRefVal;
 };
 
@@ -40,7 +40,7 @@ void ReverseDataBits(void* pData, size_t byteLen)
 }
 
 //CRC 核心算法
-CrcCode GenCrcCodeImpl(void* pData, size_t byteLen, uint64_t crcg, size_t crcBitLen, uint64_t initVal)
+crc32_t GenCrcCodeImpl(void* pData, size_t byteLen, uint64_t crcg, size_t crcBitLen, uint64_t initVal)
 {
 	uint8_t* pByte = (uint8_t*)pData;
 	uint64_t result = initVal;
@@ -76,11 +76,11 @@ CrcCode GenCrcCodeImpl(void* pData, size_t byteLen, uint64_t crcg, size_t crcBit
 		++currentBitIndex;
 	}
 
-	return (CrcCode)result & andVal;
+	return (crc32_t)result & andVal;
 }
 
 //获取 CRC （预处理实现，核心算法调用GenCrcCodeImpl）
-bool GenCrcCode(void* pData, size_t byteLen, CrcType type, CrcCode* result)
+bool GenCrcCode(void* pData, size_t byteLen, CrcType type, crc32_t* result)
 {
 	if (!type || type > ALG_INFO_SIZE || pData == NULL || !byteLen || result == NULL)
 		return false;
@@ -104,7 +104,7 @@ bool GenCrcCode(void* pData, size_t byteLen, CrcType type, CrcCode* result)
 	if (pInfo->isRefVal)
 	{
 		delete[] pDataCopy;
-		CrcCode temp = 0;
+		crc32_t temp = 0;
 		for (size_t bitOffset = 0; bitOffset < (sizeof temp * 8); bitOffset++)
 		{
 			if (*result & (1 << bitOffset))

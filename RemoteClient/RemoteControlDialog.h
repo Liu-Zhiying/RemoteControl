@@ -1,6 +1,8 @@
 ﻿#pragma once
 #include "afxdialogex.h"
 #include "ControllerBase.h"
+#include <d3dx9tex.h>
+#include <d3d9.h>
 #include <list>
 
 

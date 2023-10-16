@@ -57,27 +57,19 @@ bool Message::setCrc32()
 	return true;
 }
 
-void Message::setContentAndTypeId(typeid_t typeId, bytelen_t contentLen, void* content)
-{
-	if (content == NULL && contentLen)
-	{
-		rawMsg.clear();
-	}
-	else
-	{
-		setContentByteLen(contentLen);
-		setTypeId(typeId);
-		memcpy(getContentPtr(), content, contentLen);
-		setCrc32();
-	}
-	return;
-}
-
-void Message::setContentAndTypeId(typeid_t typeId, ContentConvertable& content)
+template<>
+void Message::setContentAndTypeId(const ContentConvertable& content)
 {
 	bytelen_t contentLen = content.getRawDataByteLen();
 	setContentByteLen(contentLen);
 	content.parseToRawData(getContentPtr(), contentLen);
+	setTypeId(content.getTypeId());
+	setCrc32();
+}
+
+void Message::setTypeIdAndEmptyContent(typeid_t typeId)
+{
+	setContentByteLen(0);
 	setTypeId(typeId);
 	setCrc32();
 }
@@ -222,7 +214,7 @@ bool MessageReadHelper::readOperationFeedback(bytelen_t readLen, bool failed)
 	return flags & ReadWriteFlags::RWF_Finished || flags & ReadWriteFlags::RWF_Failed;
 }
 
-bytelen_t FileOperationRequest::getRawDataByteLen()
+bytelen_t FileOperationRequest::getRawDataByteLen() const
 {
 	return StlContentLen(src) + StlContentLen(dest) + sizeof(Verb);
 }
@@ -253,7 +245,7 @@ bool FileOperationRequest::parseFromRawData(void* rawData, bytelen_t byteLen)
 	return true;
 }
 
-void FileOperationRequest::parseToRawData(void* rawData, bytelen_t byteLen)
+void FileOperationRequest::parseToRawData(void* rawData, bytelen_t byteLen) const
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -277,10 +269,10 @@ void FileOperationRequest::parseToRawData(void* rawData, bytelen_t byteLen)
 	FillData((uint8_t*)rawData, dataPtrs, dataLens, dataCount);
 }
 
-bytelen_t FileListResult::getRawDataByteLen()
+bytelen_t FileListResult::getRawDataByteLen() const
 {
 	size_t result = sizeof(bytelen_t);
-	for (FileInfo& info : infos)
+	for (const FileInfo& info : infos)
 	{
 		result += sizeof info - sizeof info.cFileName;
 		result += (std::wcslen(info.cFileName) + 1) * sizeof info.cFileName[0];
@@ -324,7 +316,7 @@ bool FileListResult::parseFromRawData(void* rawData, bytelen_t byteLen)
 	return false;
 }
 
-void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen)
+void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen) const
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
@@ -339,7 +331,7 @@ void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen)
 		pRawData = FillData(pRawData, &dataPtr, &dataLen, 1);
 	}
 
-	for (FileInfo& info : infos)
+	for (const FileInfo& info : infos)
 	{
 		const uint8_t* dataPtrs[] = 
 		{
@@ -358,7 +350,7 @@ void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen)
 	}
 }
 
-bytelen_t FileTransData::getRawDataByteLen()
+bytelen_t FileTransData::getRawDataByteLen() const
 {
 	return sizeof startIndex + sizeof(filelen_t) + StlContentLen(data) ;
 }
@@ -379,7 +371,7 @@ bool FileTransData::parseFromRawData(void* rawData, bytelen_t byteLen)
 	return true;
 }
 
-void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen)
+void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen) const
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;	
@@ -405,7 +397,7 @@ void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen)
 	FillData((uint8_t*)rawData, dataPtrs, dataLens, dataCount);
 }
 
-bytelen_t FileOperationResponse::getRawDataByteLen()
+bytelen_t FileOperationResponse::getRawDataByteLen() const
 {
 	return sizeof basicInfo + StlContentLen(fileName);
 }
@@ -427,7 +419,7 @@ bool FileOperationResponse::parseFromRawData(void* rawData, bytelen_t byteLen)
 	return true;
 }
 
-void FileOperationResponse::parseToRawData(void* rawData, bytelen_t byteLen)
+void FileOperationResponse::parseToRawData(void* rawData, bytelen_t byteLen) const
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;

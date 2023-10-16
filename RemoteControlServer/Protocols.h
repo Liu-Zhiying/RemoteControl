@@ -18,12 +18,13 @@ using crc32_t = uint32_t;
 class ContentConvertable
 {
 public:
+	virtual typeid_t getTypeId() const = 0;
 	// 获取转换数据包的长度
-	virtual bytelen_t getRawDataByteLen() = 0;
+	virtual bytelen_t getRawDataByteLen() const = 0;
 	// 从数据包转换到类型
 	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) = 0;
 	// 转换到数据包
-	virtual void parseToRawData(void* rawData, bytelen_t byteLen) = 0;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const = 0;
 };
 
 //Message
@@ -72,9 +73,20 @@ public:
 	bool getCrc32Code(crc32_t& crcCode);
 
 	//设置typeid和内容（直接设置内容）
-	void setContentAndTypeId(typeid_t typeId, bytelen_t contentLen, void* content);
+	template<typename DataType>
+	void setContentAndTypeId(const DataType& content)
+	{
+		const size_t contentLen = sizeof content;
+		setContentByteLen(contentLen);
+		setTypeId(content.getTypeId());
+		memcpy(getContentPtr(), &content, contentLen);
+		setCrc32();
+	}
 	//设置typeid和内容（类型转换到数据包）
-	void setContentAndTypeId(typeid_t typeId, ContentConvertable& content);
+	template<>
+	void setContentAndTypeId(const ContentConvertable& content);
+
+	void setTypeIdAndEmptyContent(typeid_t typeId);
 
 	enum MessageStatus
 	{
@@ -221,9 +233,13 @@ struct FileOperationRequest : public ContentConvertable
 	std::wstring src;
 	std::wstring dest;
 
-	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
-	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
+	virtual bytelen_t getRawDataByteLen() const override;
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const override;
+	virtual typeid_t getTypeId() const override
+	{ 
+		return Message::MessageTypeIds::MT_FileOperationRequestType; 
+	}
 };
 
 //操作结果（这个结构非常简单，不需要转换（ContentConvertable））
@@ -244,6 +260,10 @@ struct OperationAnswer
 	flags_t win32ErrCode;
 
 	OperationAnswer() : operationAnswer(OA_Success), win32ErrCode(ERROR_SUCCESS) {}
+	virtual typeid_t getTypeId() const
+	{ 
+		return Message::MessageTypeIds::MT_OperationAnswerType; 
+	}
 };
 //文件列表
 //原始数据包 结构：
@@ -265,9 +285,13 @@ struct OperationAnswer
 struct FileListResult : ContentConvertable
 {
 	std::list<FileInfo> infos;
-	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
-	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
+	virtual bytelen_t getRawDataByteLen() const;
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const override;
+	virtual typeid_t getTypeId() const override
+	{
+		return Message::MessageTypeIds::MT_FileListResultType;
+	}
 };
 //文件传输信息（传输文件的第一个数据包，表示文件名，类型，大小）用于传输准备
 struct FileOperationResponse : ContentConvertable
@@ -286,9 +310,13 @@ struct FileOperationResponse : ContentConvertable
 		BasicInfoType() : status(FileOperationResponse::FORS_Ok), directory(0) {}
 	} basicInfo;
 	std::wstring fileName;
-	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
-	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
+	virtual bytelen_t getRawDataByteLen() const override;
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const override;
+	virtual typeid_t getTypeId() const override
+	{
+		return Message::MessageTypeIds::MT_FileOperationResponseType;
+	}
 };
 //文件传输数据（传输文件的类容）
 struct FileTransData : ContentConvertable
@@ -298,9 +326,13 @@ struct FileTransData : ContentConvertable
 
 	FileTransData() : startIndex(0) {}
 
-	virtual bytelen_t getRawDataByteLen();
-	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
-	virtual void parseToRawData(void* rawData, bytelen_t byteLen);
+	virtual bytelen_t getRawDataByteLen() const override;
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const override;
+	virtual typeid_t getTypeId() const override
+	{
+		return Message::MessageTypeIds::MT_FileTransDataType;
+	}
 };
 struct WinKernelInfo
 {
@@ -318,6 +350,10 @@ struct WinKernelInfo
 	uint32_t kernelMinorVer;
 
 	WinKernelInfo() : arch(WA_UNKNOWN), kernelMajorVer(0), kernelMinorVer(0) {}
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_CursorPosType;
+	}
 };
 
 //鼠标位置
@@ -327,6 +363,10 @@ struct CursorPos
 	uint32_t y;
 
 	CursorPos() : x(0), y(0) {}
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_RemoteControlRequest;
+	}
 };
 
 #endif

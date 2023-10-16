@@ -73,7 +73,7 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 		request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
 
 		Message* msg = CREATE_EMPTY_MESSAGE();
-		msg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
+		msg->setContentAndTypeId(request);
 
 		std::wstring statusText = L"Start delete " + *itor;
 		status.SetWindowText(statusText.c_str());
@@ -132,8 +132,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 					(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
 				Message* sndMsg = CREATE_EMPTY_MESSAGE();
 
-				sndMsg->setContentAndTypeId(Message::MessageTypeIds::MT_OperationAnswerType,
-					sizeof answer, &answer);
+				sndMsg->setContentAndTypeId(answer);
 
 				PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
 			}
@@ -164,7 +163,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 					request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
 
 					Message* sndMsg = CREATE_EMPTY_MESSAGE();
-					sndMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
+					sndMsg->setContentAndTypeId(request);
 					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
 				}
 				break;

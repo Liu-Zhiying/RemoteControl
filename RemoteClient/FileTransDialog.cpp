@@ -218,7 +218,7 @@ void CFileTransDialog::CFileOperationController::BeginUpdateFileList(CString new
 	request.verb.operation = FileOperationRequest::FileOperations::FO_List;
 
 	Message* sendMsg = CREATE_EMPTY_MESSAGE();
-	sendMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
+	sendMsg->setContentAndTypeId(request);
 
 	MessageSend(sendMsg);
 }
@@ -257,7 +257,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 			}
 
 			Message* sendMsg = CREATE_EMPTY_MESSAGE();
-			sendMsg->setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationRequestType, request);
+			sendMsg->setContentAndTypeId(request);
 
 			MessageSend(sendMsg);
 			break;

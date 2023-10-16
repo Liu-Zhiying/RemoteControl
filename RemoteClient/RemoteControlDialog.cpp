@@ -74,7 +74,7 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnThreadReady(WPARAM wPa
 	{
 		//开始请求远程桌面数据包更新
 		Message* pMessage = CREATE_EMPTY_MESSAGE();
-		pMessage->setContentAndTypeId(Message::MessageTypeIds::MT_RemoteControlRequest, 0, NULL);
+		pMessage->setTypeIdAndEmptyContent(Message::MessageTypeIds::MT_RemoteControlRequest);
 		MessageSend(pMessage);
 		break;
 	}

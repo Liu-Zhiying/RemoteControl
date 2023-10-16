@@ -105,7 +105,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 			response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
 			response.fileName = deleteObj.pFileName;
 
-			msg.setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationResponseType, response);
+			msg.setContentAndTypeId(response);
 
 			if (!WriteAMessage(writer, msg, clientSock))
 				deleteObj.syncVar = 4;
@@ -124,7 +124,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 				FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
 			response.fileName = deleteObj.pFileName;
 
-			msg.setContentAndTypeId(Message::MessageTypeIds::MT_FileOperationResponseType, response);
+			msg.setContentAndTypeId(response);
 
 			if (!WriteAMessage(writer, msg, clientSock))
 			{
@@ -159,7 +159,7 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 			? OperationAnswer::OperationAnswers::OA_Success
 			: OperationAnswer::OperationAnswers::OA_Failed;
 
-		msg.setContentAndTypeId(Message::MessageTypeIds::MT_OperationAnswerType, sizeof answer, &answer);
+		msg.setContentAndTypeId(answer);
 
 		if (!WriteAMessage(writer, msg, clientSock))
 			return false;
@@ -194,21 +194,21 @@ bool ClientSocket::DealListFileOperationRequest(FileOperationRequest& request, S
 				result.infos.push_back(info);
 			}
 		}
-		sendMsg.setContentAndTypeId(Message::MT_FileListResultType, result);
+		sendMsg.setContentAndTypeId(result);
 	}
 	else
 	{
 		DWORD dwErrCode;
 		if (ListSubItems(request.dest.c_str(), result.infos, dwErrCode))
 		{
-			sendMsg.setContentAndTypeId(Message::MT_FileListResultType, result);
+			sendMsg.setContentAndTypeId(result);
 		}
 		else
 		{
 			OperationAnswer failedResult = {};
 			failedResult.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
 			failedResult.win32ErrCode = dwErrCode;
-			sendMsg.setContentAndTypeId(Message::MT_OperationAnswerType, sizeof failedResult, &failedResult);
+			sendMsg.setContentAndTypeId(failedResult);
 		}
 	}
 
@@ -331,7 +331,7 @@ void ClientSocket::RunHandler()
 
 		GetWinKernelInfo(&kernelInfo.kernelMajorVer, &kernelInfo.kernelMinorVer, &kernelInfo.arch);
 
-		writeMsg.setContentAndTypeId(Message::MessageTypeIds::MT_WinKernelInfoType, sizeof kernelInfo, &kernelInfo);
+		writeMsg.setContentAndTypeId(kernelInfo);
 
 		if (!WriteAMessage(writer, writeMsg, clientSock))
 		{

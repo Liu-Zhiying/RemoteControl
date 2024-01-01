@@ -7,7 +7,7 @@
 #define new DEBUG_NEW
 #endif
 
-unsigned NetworkThreadEtry(void* param)
+unsigned WINAPI NetworkThreadEtry(void* param)
 {
 	MSG msg = {};
 	SOCKET clientSock = INVALID_SOCKET;

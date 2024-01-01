@@ -17,7 +17,7 @@
 #define DESTROY_MESSAGE(pMessage) delete ((Message*)(pMessage))
 
 //线程入口函数
-unsigned NetworkThreadEtry(void* param);
+unsigned WINAPI NetworkThreadEtry(void* param);
 
 //创建和窗口绑定的网络IO线程
 #define CreateNetworkThread(hWnd) (HANDLE)_beginthreadex(NULL, 0, NetworkThreadEtry, hWnd, 0, NULL)

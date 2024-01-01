@@ -95,7 +95,7 @@ bool ScreenCapture::captureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFO
 	return !FAILED(D3DXSaveSurfaceToFileW(pwszFileName, format, pSurface, NULL, NULL));
 }
 
-bool ScreenCapture::capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
+bool ScreenCapture::capture(D3DSURFACE_DESC* desc, bytelen_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
 {
 	if (!isInited())
 		return false;
@@ -110,11 +110,8 @@ bool ScreenCapture::capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pRe
 	do
 	{
 		
-
 		if (FAILED(pDevice->GetFrontBufferData(0, pSurface)))
 			break;
-
-		
 
 		D3DSURFACE_DESC _desc = {};
 
@@ -140,8 +137,6 @@ bool ScreenCapture::capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pRe
 			break;
 
 		step = 2;
-
-		ULONGLONG start = GetTickCount64();
 
 		if (tjCompress2(handle, (unsigned char*)lockRectInfo.pBits, _desc.Width,
 			0, _desc.Height, TJPF_RGBA, &pJpegBuf, &pJpegBufByteLen, TJSAMP_444,

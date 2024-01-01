@@ -19,11 +19,11 @@ public:
 		static ScreenCapture capturer;
 		return capturer;
 	}
-	using AllocMemCallback = LPBYTE(*)(size_t byteLen, void* param);
+	using AllocMemCallback = LPBYTE(*)(bytelen_t byteLen, void* param);
 	bool init();
 	bool isInited();
 	bool captureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFORMAT format);
-	bool capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param);
+	bool capture(D3DSURFACE_DESC* desc, bytelen_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param);
 	void deinit();
 	~ScreenCapture();
 };

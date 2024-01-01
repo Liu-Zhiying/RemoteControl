@@ -95,7 +95,7 @@ bool ScreenCapture::captureAndSaveToFileW(LPCWSTR pwszFileName, D3DXIMAGE_FILEFO
 	return !FAILED(D3DXSaveSurfaceToFileW(pwszFileName, format, pSurface, NULL, NULL));
 }
 
-bool ScreenCapture::capture(D3DSURFACE_DESC* desc, size_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
+bool ScreenCapture::capture(D3DSURFACE_DESC* desc, bytelen_t* pByteLen, LPBYTE* pResult, UINT* cursorX, UINT* cursorY, AllocMemCallback allocator, void* param)
 {
 	if (!isInited())
 		return false;

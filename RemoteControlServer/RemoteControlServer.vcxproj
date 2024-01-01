@@ -74,22 +74,22 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
-    <IncludePath>D:\Apps\Microsoft DirectX SDK %28June 2010%29\Include;$(IncludePath)</IncludePath>
-    <LibraryPath>D:\Apps\Microsoft DirectX SDK (June 2010)\Lib\x86;$(LibraryPath)</LibraryPath>
+    <IncludePath>D:\Apps\DirectX9SDK\Include;$(IncludePath)</IncludePath>
+    <LibraryPath>D:\Apps\DirectX9SDK\Lib\x86;$(LibraryPath)</LibraryPath>
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
-    <IncludePath>D:\Apps\Microsoft DirectX SDK %28June 2010%29\Include;$(IncludePath)</IncludePath>
-    <LibraryPath>D:\Apps\Microsoft DirectX SDK (June 2010)\Lib\x86;$(LibraryPath)</LibraryPath>
+    <IncludePath>D:\Apps\DirectX9SDK\Include;$(IncludePath)</IncludePath>
+    <LibraryPath>D:\Apps\DirectX9SDK\Lib\x86;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <IncludePath>D:\Apps\DirextX9SDK\Include;$(IncludePath)</IncludePath>
-    <LibraryPath>D:\Apps\DirextX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
+    <IncludePath>D:\Apps\DirectX9SDK\Include;$(IncludePath)</IncludePath>
+    <LibraryPath>D:\Apps\DirectX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
     <GenerateManifest>false</GenerateManifest>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <IncludePath>D:\Apps\DirextX9SDK\Include;$(IncludePath)</IncludePath>
-    <LibraryPath>D:\Apps\DirextX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
+    <IncludePath>D:\Apps\DirectX9SDK\Include;$(IncludePath)</IncludePath>
+    <LibraryPath>D:\Apps\DirectX9SDK\Lib\x64;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
     <ClCompile>

@@ -104,7 +104,7 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 		{
 			FrameInfo frameInfo = {};
 
-			size_t imageDataByteLen = 0;
+			bytelen_t imageDataByteLen = 0;
 			void* pImageData = NULL;
 			bool restoreSurfaceOk = false;
 
@@ -163,9 +163,7 @@ BEGIN_MESSAGE_MAP(CRemoteControlDialog, CDialogEx)
 	ON_MESSAGE(WM_RECVMSG, OnMessageRecv)
 END_MESSAGE_MAP()
 
-
 // CRemoteControlDialog 消息处理程序
-
 
 BOOL CRemoteControlDialog::OnInitDialog()
 {
@@ -207,8 +205,7 @@ BOOL CRemoteControlDialog::OnInitDialog()
 		//创建D3D9设备对象，优先硬件渲染
 		if (FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
 			*this, D3DCREATE_HARDWARE_VERTEXPROCESSING, &parameter,
-			&pDevice)) &&
-			FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
+			&pDevice)) && FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
 				*this, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &parameter,
 				&pDevice)))
 			break;

@@ -330,6 +330,7 @@ void ClientSocket::RunHandler()
 		WinKernelInfo kernelInfo = {};
 
 		GetWinKernelInfo(&kernelInfo.kernelMajorVer, &kernelInfo.kernelMinorVer, &kernelInfo.arch);
+		printf("kernel version = %d,%d\n", kernelInfo.kernelMajorVer, kernelInfo.kernelMinorVer);
 
 		writeMsg.setContentAndTypeId(kernelInfo);
 

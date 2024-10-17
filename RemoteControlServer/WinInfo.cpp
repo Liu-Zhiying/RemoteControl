@@ -8,9 +8,9 @@ void GetWinKernelInfo(uint32_t* major, uint32_t* minor, flags_t* arch)
 	DWORD kernelVer = GetVersion();
 #pragma warning(pop)
 	if (major != NULL)
-		*major = LOWORD(kernelVer);
+		*major = LOBYTE(LOWORD(kernelVer));
 	if (minor != NULL)
-		*minor = HIWORD(kernelVer);
+		*minor = HIBYTE(LOWORD(kernelVer));
 	if (*arch != NULL)
 	{
 		SYSTEM_INFO winArchInfo = {};

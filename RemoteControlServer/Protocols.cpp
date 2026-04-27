@@ -57,16 +57,6 @@ bool Message::setCrc32()
 	return true;
 }
 
-template<>
-void Message::setContentAndTypeId(const ContentConvertable& content)
-{
-	bytelen_t contentLen = content.getRawDataByteLen();
-	setContentByteLen(contentLen);
-	content.parseToRawData(getContentPtr(), contentLen);
-	setTypeId(content.getTypeId());
-	setCrc32();
-}
-
 void Message::setTypeIdAndEmptyContent(typeid_t typeId)
 {
 	setContentByteLen(0);

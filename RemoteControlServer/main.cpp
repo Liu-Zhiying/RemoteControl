@@ -1,10 +1,10 @@
 
 #include "ApplicationInit.h"
 #include "ServerHandlers.h"
+#include <stdio.h>
 
 int main(int argc, char** argv)
 {
-
 	if (!Application::getInstance().isInited())
 		return 0;
 	

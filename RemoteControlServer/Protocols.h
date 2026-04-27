@@ -27,6 +27,29 @@ public:
 	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const = 0;
 };
 
+template<typename... Types>
+using VOID_TRAIT = void;
+
+template<typename Type, typename Enable = void>
+class IsContentConvertableType
+{
+public:
+	static constexpr bool Value()
+	{
+		return false;
+	}
+};
+
+template<typename Type>
+class IsContentConvertableType<Type, VOID_TRAIT<decltype(static_cast<ContentConvertable*>((Type*)NULL))>>
+{
+public:
+	static constexpr bool Value()
+	{
+		return true;
+	} 
+};
+
 //Message
 //原始数据包结构：
 //		typeid_t typeId;
@@ -72,19 +95,27 @@ public:
 	//获取Crc代码
 	bool getCrc32Code(crc32_t& crcCode);
 
-	//设置typeid和内容（直接设置内容）
+	//设置typeid和内容（类型转换到数据包）
 	template<typename DataType>
 	void setContentAndTypeId(const DataType& content)
 	{
-		const size_t contentLen = sizeof content;
-		setContentByteLen(contentLen);
-		setTypeId(content.getTypeId());
-		memcpy(getContentPtr(), &content, contentLen);
-		setCrc32();
+		if constexpr (IsContentConvertableType<DataType>::Value())
+		{
+			bytelen_t contentLen = content.getRawDataByteLen();
+			setContentByteLen(contentLen);
+			content.parseToRawData(getContentPtr(), contentLen);
+			setTypeId(content.getTypeId());
+			setCrc32();
+		}
+		else
+		{
+			const size_t contentLen = sizeof content;
+			setContentByteLen(contentLen);
+			setTypeId(content.getTypeId());
+			memcpy(getContentPtr(), &content, contentLen);
+			setCrc32();
+		}
 	}
-	//设置typeid和内容（类型转换到数据包）
-	template<>
-	void setContentAndTypeId(const ContentConvertable& content);
 
 	void setTypeIdAndEmptyContent(typeid_t typeId);
 

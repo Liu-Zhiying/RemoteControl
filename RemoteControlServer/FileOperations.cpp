@@ -87,12 +87,9 @@ bool DeleteFileTreeWithCallbackImpl(std::wstring& root, LPCWSTR sub, DWORD& dwEr
 	WIN32_FIND_DATAW data = {};
 	IOperationCallback::CallFeedback feedback = {};
 	BOOL deleteResult = FALSE;
-	std::wstring full = root + L'\\' + sub;
-	std::wstring search = full;
-	if (full[full.size() - 1] == L'\\')
-		search += L'*';
-	else
-		search += L"\\*";
+	std::wstring full = root + sub;
+	std::wstring search = full + L'*';
+		search ;
 
 	HANDLE listHnadler = FindFirstFileExW(search.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, NULL, FIND_FIRST_EX_CASE_SENSITIVE);
 
@@ -189,8 +186,15 @@ bool DeleteFileTreeWithCallbackImpl(std::wstring& root, LPCWSTR sub, DWORD& dwEr
 
 bool DeleteFileTreeWithCallback(std::wstring root, DWORD& dwErrCode, IOperationCallback& callback)
 {
-	if (root[root.size() - 1] == L'\\')
-		root.pop_back();
+	if (!(GetFileAttributesW(root.c_str()) & FILE_ATTRIBUTE_DIRECTORY))
+	{
+		bool ok = DeleteFileW(root.c_str());
+		dbgwprintf(L"Delete file %s %s!", root.c_str(), ok ? L"Successd" : L"Failed");
+		return ok;
+	}
+
+	if (root[root.size() - 1] != L'\\')
+		root.push_back('\\');
 	return DeleteFileTreeWithCallbackImpl(root, L"", dwErrCode, callback);
 }
 

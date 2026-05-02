@@ -25,6 +25,10 @@ size_t StlContentLen<std::wstring>(const std::wstring& s);
 bool ReadAMessage(MessageReadHelper& helper, Message& msg, SOCKET clientSock);
 //使用MessageWriteHelper写入一条完整Message
 bool WriteAMessage(MessageWriteHelper &helper, Message& msg, SOCKET clientSock);
+//multi byte string to wide string.
+std::string WideToMultiByte(const std::wstring& source);
+//wdie string to multi byte string.
+std::wstring MultiByteToWide(const std::string& source);
 
 
 #endif // _UTILS_H

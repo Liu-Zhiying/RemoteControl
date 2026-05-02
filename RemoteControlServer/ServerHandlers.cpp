@@ -11,6 +11,13 @@
 
 bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
 {
+	enum SyncStatus
+	{
+		DoneNotice = 0,
+		FailedNotice = 1,
+		NotworkMessageSendFailed = 2,
+	};
+
 	class DeleteOperationObject : DefaultOperationCallback
 	{
 	public:
@@ -26,9 +33,10 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 
 		virtual CallFeedback DoNextNotice(LPCWSTR pFileName, bool isDirectory)
 		{
-			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
-				if (syncVar == 4)
+				if (InterlockedCompareExchange(&syncVar, SyncStatus::NotworkMessageSendFailed, SyncStatus::NotworkMessageSendFailed)
+					== SyncStatus::NotworkMessageSendFailed)
 					return CallFeedback::Cancel;
 			}
 			return CallFeedback::Continue;
@@ -37,14 +45,15 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 		virtual void DoneNotice(LPCWSTR pFileName, bool isDirectory)
 		{
 			DefaultOperationCallback::DoneNotice(pFileName, isDirectory);
-			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
 				this->pFileName = pFileName;
 				this->isDirectory = isDirectory;
 				syncVar = 1;
 				while (true)
 				{
-					if (syncVar != 1)
+					if (InterlockedCompareExchange(&syncVar, SyncStatus::DoneNotice, SyncStatus::DoneNotice)
+						!= SyncStatus::DoneNotice)
 						return;
 				}
 			}
@@ -52,19 +61,20 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 		virtual CallFeedback FailedNotice(LPCWSTR pFileName, bool isDirectory, DWORD dwErrCode)
 		{
 			DefaultOperationCallback::FailedNotice(pFileName, isDirectory, dwErrCode);
-			if (request->FOF_ShowProgess & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
 				this->pFileName = pFileName;
 				this->isDirectory = isDirectory;
-				syncVar = 2;
 				while (true)
 				{
-					if (syncVar == 3 || syncVar == 4)
+					LONG syncVarTemp = InterlockedCompareExchange(&syncVar, SyncStatus::DoneNotice, SyncStatus::DoneNotice);
+
+					if (syncVarTemp == SyncStatus::NotworkMessageSendFailed)
 					{
-						syncVar = 0;
+						syncVar = SyncStatus::DoneNotice;
 						return CallFeedback::Cancel;
 					}
-					if (syncVar == 0)
+					if (syncVar == SyncStatus::DoneNotice)
 					{
 						return CallFeedback::Retry;
 					}
@@ -108,9 +118,9 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 			msg.setContentAndTypeId(response);
 
 			if (!WriteAMessage(writer, msg, clientSock))
-				deleteObj.syncVar = 4;
+				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
 			else
-				deleteObj.syncVar = 0;
+				deleteObj.syncVar = SyncStatus::DoneNotice;
 			break;
 		}
 		case 2:
@@ -128,22 +138,22 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 
 			if (!WriteAMessage(writer, msg, clientSock))
 			{
-				deleteObj.syncVar = 4;
+				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
 				break;
 			}
 
 			if (!ReadAMessage(reader, msg, clientSock) ||
 				msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
 			{
-				deleteObj.syncVar = 4;
+				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
 				break;
 			}
 
 			OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
 			if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
-				deleteObj.syncVar = 0;
+				deleteObj.syncVar = SyncStatus::DoneNotice;
 			else
-				deleteObj.syncVar = 3;
+				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
 
 			break;
 		}
@@ -307,7 +317,6 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 				printf("Image restore time used %lld\n", end);
 
-				;
 				if (!WriteAMessage(writer, msg, clientSock))
 					break;
 			}

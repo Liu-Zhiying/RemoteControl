@@ -41,6 +41,24 @@ bool WriteAMessage(MessageWriteHelper& helper, Message& msg, SOCKET clientSock)
 	return !(helper.getFlags() & ReadWriteFlags::RWF_Failed);
 	return false;
 }
+std::string WideToMultiByte(const std::wstring& source)
+{
+	if (source.empty()) return {};
+	int len = WideCharToMultiByte(GetACP(), 0, source.c_str(), -1,
+		nullptr, 0, nullptr, nullptr);
+	std::vector<char> buf(len);
+	WideCharToMultiByte(936, 0, source.c_str(), -1,
+		buf.data(), len, nullptr, nullptr);
+	return buf.data();
+}
+std::wstring MultiByteToWide(const std::string& source)
+{
+	if (source.empty()) return {};
+	int len = MultiByteToWideChar(GetACP(), 0, source.c_str(), -1, nullptr, 0);
+	std::vector<wchar_t> buf(len);
+	MultiByteToWideChar(936, 0, source.c_str(), -1, buf.data(), len);
+	return buf.data();
+}
 template<>
 size_t StlContentLen<std::string>(const std::string& s)
 {

@@ -21,7 +21,9 @@ CRemoteOperationDialog::CRemoteOperationDialog(CWnd* pParent /*=nullptr*/)
 	  hNetworkThread(INVALID_HANDLE_VALUE),
 	  pFileList(NULL),
 	  finished(false),
-	  noticeWnd(NULL)
+	  noticeWnd(NULL),
+	  canceled(false),
+	  operation(CFileTransDialog::CFileOperationController::Operations::NoOperation)
 {}
 
 CRemoteOperationDialog::~CRemoteOperationDialog()
@@ -39,7 +41,50 @@ BEGIN_MESSAGE_MAP(CRemoteOperationDialog, CDialogEx)
 	ON_MESSAGE(WM_THREADNOTIFY, OnThreadReady)
 	ON_MESSAGE(WM_RECVMSG, OnMessageRecv)
 	ON_WM_DESTROY()
+	ON_BN_CLICKED(IDC_CANCELPROGEESS, &CRemoteOperationDialog::OnBnClickedCancelprogeess)
+	ON_WM_SYSCOMMAND()
+	ON_WM_GETMINMAXINFO()
 END_MESSAGE_MAP()
+
+LPCTSTR CRemoteOperationDialog::GetOperationString()
+{
+	switch (operation)
+	{
+	case CFileTransDialog::CFileOperationController::Operations::Copy:
+		return _T("Copy");
+	case CFileTransDialog::CFileOperationController::Operations::Delete:
+		return _T("Delete");
+	case CFileTransDialog::CFileOperationController::Operations::Cut:
+		return _T("Cut");
+	default:
+		return _T("");
+	}
+}
+
+FileOperationRequest::FileOperations CRemoteOperationDialog::GetOperationCode()
+{
+	switch (operation)
+	{
+	case CFileTransDialog::CFileOperationController::Operations::Delete:
+		return FileOperationRequest::FileOperations::FO_Delete;
+	case CFileTransDialog::CFileOperationController::Operations::Copy:
+		return FileOperationRequest::FileOperations::FO_Copy;
+	case CFileTransDialog::CFileOperationController::Operations::Cut:
+		return FileOperationRequest::FileOperations::FO_Move;
+	default:
+		throw std::exception("no operation code!");
+	}
+}
+
+void CRemoteOperationDialog::OnSysCommand(UINT nID, LPARAM lParam)
+{
+	if ((nID & 0xFFF0) == SC_CLOSE)
+	{
+		// 在这里可以直接 return 来阻止关闭，或者弹出确认框
+		return;
+	}
+	CDialogEx::OnSysCommand(nID, lParam);
+}
 
 void CRemoteOperationDialog::OnDestroy()
 {
@@ -68,14 +113,18 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 		itor = pFileList->begin();
 
 		FileOperationRequest request;
-		request.dest = *itor;
+		request.src = *itor;
+		request.dest = destPath;
 		request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
-		request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
+		request.verb.operation = GetOperationCode();
 
 		Message* msg = CREATE_EMPTY_MESSAGE();
 		msg->setContentAndTypeId(request);
 
-		std::wstring statusText = L"Start delete " + *itor;
+		std::wstring statusText = L"Start ";
+		statusText += GetOperationString();
+		statusText += L" ";
+		statusText += *itor;
 		status.SetWindowText(statusText.c_str());
 
 		PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)msg, 0);
@@ -87,7 +136,7 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 		if (!finished)
 		{
 			//socket报错
-			MessageBox(_T("Socket operation error!"), _T("Operation Error:"), MB_OK);
+			this->MessageBox(_T("Socket operation error!"), _T("Operation Error:"), MB_OK);
 			//关闭窗口
 			EndDialog(0);
 		}
@@ -113,28 +162,74 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			FileOperationResponse response;
 			response.parseFromRawData(msg->getContentPtr(), msg->getContentByteLen());
 
-			if (response.basicInfo.status &
+			if (response.basicInfo.status ==
 				FileOperationResponse::FileOperationResponseStatus::FORS_Ok)
 			{
-				std::wstring statusText = response.fileName + L" is Deleted";
-				status.SetWindowText(statusText.c_str());
+				CString statusText = (response.sourceFileName + _T(" is ") + GetOperationString() + _T("ed")).c_str();
+				status.SetWindowText(statusText);
 			}
 
 			if (response.basicInfo.status &
 				FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry)
 			{
-				std::wstring msgBoxText = L"Delete " + response.fileName
-					+ L" failed, retry?";
-				int ret = MessageBox(msgBoxText.c_str(), _T("Error:"), MB_YESNO);
+				std::wstring filename;
 
-				OperationAnswer answer = {};
-				answer.operationAnswer =
-					(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
-				Message* sndMsg = CREATE_EMPTY_MESSAGE();
+				if (response.basicInfo.status &
+					FileOperationResponse::FileOperationResponseStatus::FORS_Failed)
+				{
+					filename = response.sourceFileName;
 
-				sndMsg->setContentAndTypeId(answer);
+					CString msgBoxText = GetOperationString();
+					msgBoxText += (_T(" ") + filename + _T(" failed, retry?")).c_str();
+					int ret = this->MessageBox(msgBoxText, _T("Error:"), MB_YESNO);
 
-				PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+					OperationAnswer answer = {};
+					answer.operationAnswer =
+						(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
+					Message* sndMsg = CREATE_EMPTY_MESSAGE();
+
+					sndMsg->setContentAndTypeId(answer);
+
+					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+				}
+
+				if (response.basicInfo.status &
+					FileOperationResponse::FileOperationResponseStatus::FORS_RemoveSource)
+				{
+					filename = response.sourceFileName;
+
+					CString msgBoxText = L"Remove source";
+					msgBoxText += (_T(" ") + filename + _T(" failed, retry?")).c_str();
+					int ret = this->MessageBox(msgBoxText, _T("Error:"), MB_YESNO);
+
+					OperationAnswer answer = {};
+					answer.operationAnswer =
+						(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
+					Message* sndMsg = CREATE_EMPTY_MESSAGE();
+
+					sndMsg->setContentAndTypeId(answer);
+
+					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+				}
+
+				if (response.basicInfo.status &
+					FileOperationResponse::FileOperationResponseStatus::FORS_Rewrite)
+				{
+					filename = response.destnationFileName;
+
+					CString msgBoxText = L"Rewrite";
+					msgBoxText += (_T(" ") + filename + _T("?")).c_str();
+					int ret = this->MessageBox(msgBoxText, _T("Notice:"), MB_YESNO);
+
+					OperationAnswer answer = {};
+					answer.operationAnswer =
+						(ret == IDYES) ? OperationAnswer::OA_Retry : OperationAnswer::OA_Skip;
+					Message* sndMsg = CREATE_EMPTY_MESSAGE();
+
+					sndMsg->setContentAndTypeId(answer);
+
+					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+				}
 			}
 
 			break;
@@ -146,21 +241,26 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			{
 			case OperationAnswer::OA_Success:
 			{
-				std::wstring statusText = *itor + L" is delete";
+				std::wstring statusText = *itor + L" is " + GetOperationString();
 				status.SetWindowText(statusText.c_str());
 				++itor;
 				if (itor == pFileList->end())
 				{
 					finished = true;
-					MessageBox(_T("Delete operation done!"), _T("Notice:"), MB_OK);
+
+					CString msgBoxText = GetOperationString();
+					msgBoxText += _T(" operation done!");
+
+					this->MessageBox(msgBoxText, _T("Notice:"), MB_OK);
 					EndDialog(0);
 				}
 				else
 				{
 					FileOperationRequest request;
-					request.dest = *itor;
+					request.src = *itor;
+					request.dest = destPath;
 					request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
-					request.verb.operation = FileOperationRequest::FileOperations::FO_Delete;
+					request.verb.operation = GetOperationCode();
 
 					Message* sndMsg = CREATE_EMPTY_MESSAGE();
 					sndMsg->setContentAndTypeId(request);
@@ -170,11 +270,15 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			}
 			case OperationAnswer::OA_Failed:
 			{
-				std::wstring msgBoxText = L"Delete " + *itor
-					+ L" failed";
 				finished = true;
-				MessageBox(msgBoxText.c_str(), _T("Error:"), MB_OK);
-				EndDialog(0);
+				if (!canceled)
+				{
+					CString msgBoxText = GetOperationString();
+					msgBoxText += (*itor + _T(" failed")).c_str();
+
+					this->MessageBox(msgBoxText, _T("Error:"), MB_OK);
+					EndDialog(0);
+				}
 				break;
 			}
 			default:
@@ -196,15 +300,17 @@ BOOL CRemoteOperationDialog::OnInitDialog()
 {
 	CDialogEx::OnInitDialog();
 
+	ModifyStyle(WS_SYSMENU, 0);
+
 	// TODO:  在此添加额外的初始化
 	
 	int iStep = 0;
 	do
 	{
 		RECT statusRect;
-		status.GetWindowRect(&statusRect);
+		status.GetClientRect(&statusRect);
 		//字体初始化
-		if (!font.CreateFontW(statusRect.bottom - statusRect.top - 8
+		if (!font.CreateFontW(16
 			, 0, 0, 0, 0, 0, 0, 0, GB2312_CHARSET, 0, 0, 0, 0, _T("宋体")))
 			break;
 		status.SetFont(&font);
@@ -215,8 +321,9 @@ BOOL CRemoteOperationDialog::OnInitDialog()
 		hNetworkThread = CreateNetworkThread(GetSafeHwnd());
 		if (hNetworkThread == INVALID_HANDLE_VALUE)
 			break;
-
-		SetWindowText(_T("Delete files"));
+		CString msgBoxText = GetOperationString();
+		msgBoxText += " files";
+		SetWindowText(msgBoxText);
 
 		return TRUE;
 
@@ -225,10 +332,10 @@ BOOL CRemoteOperationDialog::OnInitDialog()
 	switch (iStep)
 	{
 	case 0:
-		::MessageBox(NULL, _T("Font initiailization failed!"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Font initiailization failed!"), _T("Error:"), MB_OK);
 		break;
 	case 1:
-		::MessageBox(NULL, _T("Network thread initialization failed!"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Network thread initialization failed!"), _T("Error:"), MB_OK);
 		break;
 	}
 
@@ -237,4 +344,28 @@ BOOL CRemoteOperationDialog::OnInitDialog()
 
 	//return TRUE;  // return TRUE unless you set the focus to a control
 	// 异常: OCX 属性页应返回 FALSE
+}
+
+void CRemoteOperationDialog::OnBnClickedCancelprogeess()
+{
+	OperationAnswer answer = {};
+	answer.operationAnswer = OperationAnswer::OA_Cancel;
+	Message* sndMsg = CREATE_EMPTY_MESSAGE();
+
+	sndMsg->setContentAndTypeId(answer);
+	canceled = true;
+
+	PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+	// TODO: 在此添加控件通知处理程序代码
+	EndDialog(0);
+}
+
+void CRemoteOperationDialog::OnGetMinMaxInfo(MINMAXINFO* lpMMI)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	lpMMI->ptMinTrackSize.x = 350;
+	lpMMI->ptMinTrackSize.y = 150;
+
+	//CDialogEx::OnGetMinMaxInfo(lpMMI);
 }

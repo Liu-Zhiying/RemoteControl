@@ -4,6 +4,7 @@
 #include "resource.h"
 #include <list>
 #include <string>
+
 class CRemoteOperationDialogThread :
     public CWinThread
 {

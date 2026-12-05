@@ -221,16 +221,16 @@ BOOL CRemoteControlDialog::OnInitDialog()
 	switch (iStep)
 	{
 	case 0:
-		::MessageBox(NULL, _T("Network thread create failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Network thread create failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 1:
-		::MessageBox(NULL, _T("DirextX9 object create failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("DirextX9 object create failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 2:
-		::MessageBox(NULL, _T("DirextX9 device create failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("DirextX9 device create failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 3:
-		::MessageBox(NULL, _T("Create timer failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Create timer failed\n"), _T("Error:"), MB_OK);
 		break;
 	default:
 		break;

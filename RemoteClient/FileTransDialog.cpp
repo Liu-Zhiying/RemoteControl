@@ -7,6 +7,7 @@
 #include "NetworkThreadEntry.h"
 #include "ClientExt.h"
 #include "Server Files/WinInfo.h"
+#include "RemoteOperationDialogThread.h"
 #include <process.h>
 #include <stdio.h>
 #include <algorithm>
@@ -59,6 +60,9 @@ BEGIN_MESSAGE_MAP(CFileTransDialog, CDialogEx)
 	ON_WM_DESTROY()
 	ON_COMMAND(ID_FILE_DELETE, &CFileTransDialog::OnFileDelete)
 	ON_BN_CLICKED(IDC_FLUSHBTN, &CFileTransDialog::OnBnClickedFlushBtn)
+	ON_COMMAND(ID_FILE_COPY, &CFileTransDialog::OnFileCopy)
+	ON_COMMAND(ID_FILE_CUT, &CFileTransDialog::OnFileCut)
+	ON_COMMAND(ID_FILE_PASTE, &CFileTransDialog::OnFilePaste)
 END_MESSAGE_MAP()
 
 LRESULT CFileTransDialog::CFileOperationController::OnThreadReady(WPARAM wParam, LPARAM lParam)
@@ -183,7 +187,7 @@ BOOL CFileTransDialog::PreTranslateMessage(MSG* pMsg)
 	if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN)
 	{
 		CString newPath;
-		pathCtrl.GetWindowTextW(newPath);
+		pathCtrl.GetWindowText(newPath);
 		fileOperationController.BeginUpdateFileList(newPath, false);
 		return TRUE;
 	}
@@ -378,6 +382,8 @@ void CFileTransDialog::OnNMRClickView(NMHDR* pNMHDR, LRESULT* pResult)
 
 	if (!fileOperationController.CanDoOperation())
 		pShowMenu->EnableMenuItem(ID_FILE_PASTE, MF_GRAYED);
+	else
+		pShowMenu->EnableMenuItem(ID_FILE_PASTE, MF_ENABLED);
 
 	pShowMenu->TrackPopupMenu(TPM_RIGHTBUTTON, mousePoint.x, mousePoint.y, this);
 
@@ -460,19 +466,19 @@ BOOL CFileTransDialog::OnInitDialog()
 	switch (iStep)
 	{
 	case 0:
-		::MessageBox(NULL, _T("Network thread create failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Network thread create failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 1:
-		::MessageBox(NULL, _T("File list control row initialization\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("File list control row initialization\n"), _T("Error:"), MB_OK);
 		break;
 	case 2:
-		::MessageBox(NULL, _T("Shell32.dll load failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Shell32.dll load failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 3:
-		::MessageBox(NULL, _T("Timer initialization failed\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("Timer initialization failed\n"), _T("Error:"), MB_OK);
 		break;
 	case 4:
-		::MessageBox(NULL, _T("File list control image initialization\n"), _T("Error:"), MB_OK);
+		this->MessageBox(_T("File list control image initialization\n"), _T("Error:"), MB_OK);
 		break;
 	default:
 		break;
@@ -520,10 +526,14 @@ void CFileTransDialog::OnFileDelete()
 
 	pNewThread->dialog.pFileList = targetFiles;
 	pNewThread->m_bAutoDelete = TRUE;
+	pNewThread->dialog.operation = CFileTransDialog::CFileOperationController::Operations::Delete;
 	pNewThread->dialog.noticeWnd = *this;
 
 	if (!pNewThread->CreateThread())
-		MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
+	{
+		this->MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
+		delete pNewThread;
+	}
 }
 
 
@@ -531,4 +541,89 @@ void CFileTransDialog::OnBnClickedFlushBtn()
 {
 	// TODO: 在此添加控件通知处理程序代码
 	fileOperationController.BeginUpdateFileList(fileOperationController.GetCurrentPath(), true);
+}
+
+void CFileTransDialog::OnFileCopy()
+{
+	// TODO: 在此添加命令处理程序代码
+
+	//获取要复制的文件路径
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	std::list<std::wstring>* targetFiles = CREATE_TARGET_FILE_LIST();
+
+	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
+	while (pos != NULL)
+	{
+		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+		targetFiles->push_back(pathRoot + L'\\' + pathSub);
+	}
+
+	fileOperationController.SetOperationFileList(*targetFiles);
+	DESTROY_TARGET_FILE_LIST(targetFiles);
+	if (fileOperationController.CanSetOperation())
+		fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Copy);
+
+	fileOperationController.SetOperationRoot(pathRoot.c_str());
+}
+
+void CFileTransDialog::OnFileCut()
+{
+	// TODO: 在此添加命令处理程序代码
+
+	//获取要剪切的文件路径
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	std::list<std::wstring>* targetFiles = CREATE_TARGET_FILE_LIST();
+
+	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
+	while (pos != NULL)
+	{
+		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+		targetFiles->push_back(pathRoot + L'\\' + pathSub);
+	}
+
+	fileOperationController.SetOperationFileList(*targetFiles);
+	DESTROY_TARGET_FILE_LIST(targetFiles);
+	if (fileOperationController.CanSetOperation())
+		fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Cut);
+
+	fileOperationController.SetOperationRoot(pathRoot.c_str());
+}
+
+void CFileTransDialog::OnFilePaste()
+{
+	// TODO: 在此添加命令处理程序代码
+
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	if (pathRoot == fileOperationController.GetOperationRoot())
+	{
+		this->MessageBox(_T("Can not copy/cut in same root directory."), _T("Error"), MB_OK);
+		return;
+	}
+
+	CRemoteOperationDialogThread* pNewThread = new CRemoteOperationDialogThread;
+
+	std::list<std::wstring>* pFileList = CREATE_TARGET_FILE_LIST();
+
+	*pFileList = fileOperationController.GetOperationFileList();
+
+	pNewThread->dialog.pFileList = pFileList;
+	pNewThread->m_bAutoDelete = TRUE;
+	pNewThread->dialog.noticeWnd = *this;
+	pNewThread->dialog.operation = fileOperationController.GetOperation();
+	pNewThread->dialog.destPath = pathRoot;
+
+	if (fileOperationController.GetOperation() == CFileTransDialog::CFileOperationController::Operations::Cut)
+	{
+		fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::NoOperation);
+		fileOperationController.SetOperationRoot(NULL);
+		fileOperationController.SetOperationFileList({});
+	}
+
+	if (!pNewThread->CreateThread())
+	{
+		this->MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
+		delete pNewThread;
+	}
 }

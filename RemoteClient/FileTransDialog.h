@@ -1,7 +1,6 @@
 ﻿#pragma once
 #include "afxdialogex.h"
 #include "ControllerBase.h"
-#include "RemoteOperationDialogThread.h"
 #include <list>
 #include <string>
 
@@ -45,7 +44,9 @@ public:
 	afx_msg void OnDestroy();
 	afx_msg void OnFileDelete();
 	afx_msg void OnBnClickedFlushBtn();
-private:
+	afx_msg void OnFileCopy();
+	afx_msg void OnFileCut();
+	afx_msg void OnFilePaste();
 	class CFileOperationController : public CControllerBase
 	{
 		CString newPath;
@@ -54,6 +55,8 @@ private:
 		bool updating;
 		bool isListDir;
 		std::list<std::wstring> fileList;
+		CString operationRoot;
+	public:
 		enum Operations
 		{
 			NoOperation = 0,
@@ -61,7 +64,6 @@ private:
 			Copy = 2,
 			Cut = 3,
 		} opt;
-	public:
 		CFileOperationController(CFileTransDialog& _dialog) : dlg(_dialog), updating(false), isListDir(false), 
 			opt(Operations::NoOperation) {};
 		void BeginUpdateFileList(CString newPath, bool isListDir);
@@ -74,8 +76,11 @@ private:
 
 		LPCTSTR GetCurrentPath() { return curPath; }
 		Operations GetOperation() { return opt; }
-		CFileOperationController SetOperation(Operations opt) { this->opt = opt; }
-		std::list<std::wstring>& GetFileList() { return this->fileList; }
+		void SetOperation(Operations opt) { this->opt = opt; }
+		void SetOperationFileList(const std::list<std::wstring>& _newFileList) { this->fileList = _newFileList; }
+		const std::list<std::wstring>& GetOperationFileList() { return this->fileList; }
+		void SetOperationRoot(LPCTSTR _newOperationRoot) { operationRoot = _newOperationRoot; }
+		LPCTSTR GetOperationRoot() { return operationRoot; }
 		bool CanSetOperation() { return dlg.viewCtrl.GetFirstSelectedItemPosition() != NULL; }
 		bool CanDoOperation() { return opt != Operations::NoOperation; }
 		bool DoOperation();

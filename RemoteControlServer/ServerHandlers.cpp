@@ -8,86 +8,120 @@
 #include <string>
 #include <algorithm>
 #include <process.h>
+// Ä¿±êµÈ´ý 200 Î¢Ãë		
+void DelayAwhile()
+{
+	LARGE_INTEGER start, current, freq;
+	QueryPerformanceFrequency(&freq);
+	QueryPerformanceCounter(&start);
+	LONGLONG targetTicks = freq.QuadPart * 200 / 1000000;
+	do {
+			QueryPerformanceCounter(&current);
+	} while (current.QuadPart - start.QuadPart < targetTicks);
+}
 
 bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
 {
-	enum SyncStatus
-	{
-		DoneNotice = 0,
-		FailedNotice = 1,
-		NotworkMessageSendFailed = 2,
-	};
-
-	class DeleteOperationObject : DefaultOperationCallback
+	class DeleteOperationObject : DefaultDeleteOperationCallback
 	{
 	public:
-		volatile LONG syncVar;
-		volatile LPCWSTR pFileName;
-		volatile bool isDirectory;
 		bool done;
 		DWORD dwErrCode;
 		FileOperationRequest* request;
-		DeleteOperationObject(FileOperationRequest* _request)
-			: syncVar(0), request(_request), dwErrCode(ERROR_SUCCESS),
-			pFileName(NULL), isDirectory(false), done(false) {}
+		SOCKET clientSock;
+		bool failed;
+		DeleteOperationObject(FileOperationRequest* _request, SOCKET _clientSock)
+			: request(_request), dwErrCode(ERROR_SUCCESS),
+			done(false), clientSock(_clientSock), failed(false) {}
 
 		virtual CallFeedback DoNextNotice(LPCWSTR pFileName, bool isDirectory)
 		{
 			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
-				if (InterlockedCompareExchange(&syncVar, SyncStatus::NotworkMessageSendFailed, SyncStatus::NotworkMessageSendFailed)
-					== SyncStatus::NotworkMessageSendFailed)
-					return CallFeedback::Cancel;
+				u_long bytesAvailable = 0;
+				int ret = ioctlsocket(clientSock, FIONREAD, &bytesAvailable);
+
+				if (ret == 0 && bytesAvailable != 0)
+				{
+					Message msg;
+					MessageReadHelper reader;
+					if (!ReadAMessage(reader, msg, clientSock) ||
+						msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+						return CallFeedback::Continue;
+
+					OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+					if (answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Cancel &&
+						answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Failed)
+						return CallFeedback::Continue;
+					else
+						return CallFeedback::Cancel;
+				}
 			}
+
+			if (failed)
+				return CallFeedback::Cancel;
+
 			return CallFeedback::Continue;
 		}
 
 		virtual void DoneNotice(LPCWSTR pFileName, bool isDirectory)
 		{
-			DefaultOperationCallback::DoneNotice(pFileName, isDirectory);
+			DefaultDeleteOperationCallback::DoneNotice(pFileName, isDirectory);
 			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
-				this->pFileName = pFileName;
-				this->isDirectory = isDirectory;
-				syncVar = 1;
-				while (true)
-				{
-					if (InterlockedCompareExchange(&syncVar, SyncStatus::DoneNotice, SyncStatus::DoneNotice)
-						!= SyncStatus::DoneNotice)
-						return;
-				}
+				Message msg;
+				MessageWriteHelper writer;
+				FileOperationResponse response;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
+				response.sourceFileName = pFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					failed = true;
+
+				DelayAwhile();
 			}
 		}
 		virtual CallFeedback FailedNotice(LPCWSTR pFileName, bool isDirectory, DWORD dwErrCode)
 		{
-			DefaultOperationCallback::FailedNotice(pFileName, isDirectory, dwErrCode);
+			DefaultDeleteOperationCallback::FailedNotice(pFileName, isDirectory, dwErrCode);
 			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
 			{
-				this->pFileName = pFileName;
-				this->isDirectory = isDirectory;
-				while (true)
-				{
-					LONG syncVarTemp = InterlockedCompareExchange(&syncVar, SyncStatus::DoneNotice, SyncStatus::DoneNotice);
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status
+					= FileOperationResponse::FileOperationResponseStatus::FORS_Failed |
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
+				response.sourceFileName = pFileName;
 
-					if (syncVarTemp == SyncStatus::NotworkMessageSendFailed)
-					{
-						syncVar = SyncStatus::DoneNotice;
-						return CallFeedback::Cancel;
-					}
-					if (syncVar == SyncStatus::DoneNotice)
-					{
-						return CallFeedback::Retry;
-					}
-				}
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return CallFeedback::Cancel;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return CallFeedback::Retry;
+				else
+					return CallFeedback::Cancel;
 			}
 			return CallFeedback::Cancel;
 		}
 		void DoDeleteOperation()
 		{
-			done = DeleteFileTreeWithCallback(request->dest, dwErrCode, *this);
+			done = DeleteFileTreeWithCallback(request->src, dwErrCode, *this);
 		}
 		virtual ~DeleteOperationObject() {}
-	} deleteObj(&request);
+	} deleteObj(&request, clientSock);
 
 	auto funcObj = [](void* param) -> unsigned
 		{
@@ -101,69 +135,11 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 
 	if (threadHandle != INVALID_HANDLE_VALUE && threadHandle != NULL)
 	{
-		Message msg;
-		MessageWriteHelper writer;
-
 		WaitForSingleObject(threadHandle, INFINITE);
-
-		switch (deleteObj.syncVar)
-		{
-		case 1:
-		{
-			FileOperationResponse response;
-			response.basicInfo.directory = deleteObj.isDirectory;
-			response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
-			response.fileName = deleteObj.pFileName;
-
-			msg.setContentAndTypeId(response);
-
-			if (!WriteAMessage(writer, msg, clientSock))
-				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
-			else
-				deleteObj.syncVar = SyncStatus::DoneNotice;
-			break;
-		}
-		case 2:
-		{
-			FileOperationResponse response;
-
-			MessageReadHelper reader;
-			response.basicInfo.directory = deleteObj.isDirectory;
-			response.basicInfo.status
-				= FileOperationResponse::FileOperationResponseStatus::FORS_Failed |
-				FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
-			response.fileName = deleteObj.pFileName;
-
-			msg.setContentAndTypeId(response);
-
-			if (!WriteAMessage(writer, msg, clientSock))
-			{
-				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
-				break;
-			}
-
-			if (!ReadAMessage(reader, msg, clientSock) ||
-				msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
-			{
-				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
-				break;
-			}
-
-			OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
-			if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
-				deleteObj.syncVar = SyncStatus::DoneNotice;
-			else
-				deleteObj.syncVar = SyncStatus::NotworkMessageSendFailed;
-
-			break;
-		}
-		default:
-		{
-			break;
-		}
-		}
 		CloseHandle(threadHandle);
 
+		Message msg;
+		MessageWriteHelper writer;
 		OperationAnswer answer = {};
 		answer.operationAnswer = deleteObj.done
 			? OperationAnswer::OperationAnswers::OA_Success
@@ -178,6 +154,412 @@ bool ClientSocket::DealDeleteFileOperationRequest(FileOperationRequest& request,
 			deleteObj.dwErrCode == ERROR_CANCELLED;
 	}
 	return false;
+}
+
+bool ClientSocket::DealMoveFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	class MoveOperationObject : DefaultCopyMoveOperationCallback
+	{
+	public:
+		bool done;
+		DWORD dwErrCode;
+		FileOperationRequest* request;
+		SOCKET clientSock;
+		bool failed;
+		MoveOperationObject(FileOperationRequest* _request, SOCKET _clientSock)
+			: request(_request), dwErrCode(ERROR_SUCCESS),
+			done(false), clientSock(_clientSock), failed(false) {
+		}
+
+		virtual CallFeedback DoNextNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory)
+		{
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				u_long bytesAvailable = 0;
+				int ret = ioctlsocket(clientSock, FIONREAD, &bytesAvailable);
+
+				if (ret == 0 && bytesAvailable != 0)
+				{
+					Message msg;
+					MessageReadHelper reader;
+					if (!ReadAMessage(reader, msg, clientSock) ||
+						msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+						return CallFeedback::Continue;
+
+					OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+					if (answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Cancel &&
+						answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Failed)
+						return CallFeedback::Continue;
+					else
+						return CallFeedback::Cancel;
+				}
+			}
+
+			if (failed)
+				return CallFeedback::Cancel;
+
+			return CallFeedback::Continue;
+		}
+
+		virtual void DoneNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory)
+		{
+			DefaultCopyMoveOperationCallback::DoneNotice(pSourceFileName, pDestnationFileName, isCopy, isDirectory);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				Message msg;
+				MessageWriteHelper writer;
+				FileOperationResponse response;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
+				response.sourceFileName = pSourceFileName;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					failed = true;
+
+				DelayAwhile();
+			}
+		}
+		virtual CallFeedback FailedNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::FailedNotice(pSourceFileName, pDestnationFileName, isCopy, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status
+					= FileOperationResponse::FileOperationResponseStatus::FORS_Failed |
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
+				response.sourceFileName = pSourceFileName;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return CallFeedback::Cancel;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return CallFeedback::Retry;
+				else
+					return CallFeedback::Cancel;
+			}
+			return CallFeedback::Cancel;
+		}
+		virtual CallFeedback RemoveSourceFailedNotice(LPCWSTR pSourceFileName, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::RemoveSourceFailedNotice(pSourceFileName, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status =
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry |
+					FileOperationResponse::FileOperationResponseStatus::FORS_RemoveSource;
+				response.sourceFileName = pSourceFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return CallFeedback::Cancel;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return CallFeedback::Retry;
+				else
+					return CallFeedback::Cancel;
+			}
+			return CallFeedback::Cancel;
+		}
+		virtual bool ReWriteDestNotice(LPCWSTR pDestnationFileName, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::ReWriteDestNotice(pDestnationFileName, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status =
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry |
+					FileOperationResponse::FileOperationResponseStatus::FORS_Rewrite;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return false;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return true;
+				else
+					return false;
+			}
+			return false;
+		}
+		void DoMoveOperation()
+		{
+			done = CopyMoveFileTreeWithCallback(request->src, request->dest, false, dwErrCode, *this);
+		}
+		virtual ~MoveOperationObject() {}
+	} moveObj(&request, clientSock);
+
+	auto funcObj = [](void* param) -> unsigned
+		{
+			MoveOperationObject* object = (MoveOperationObject*)param;
+			object->DoMoveOperation();
+			return 0;
+		};
+
+	HANDLE threadHandle = (HANDLE)_beginthreadex(NULL, 16 * 1024 * 1024
+		, funcObj, &moveObj, 0, NULL);
+
+	if (threadHandle != INVALID_HANDLE_VALUE && threadHandle != NULL)
+	{
+		WaitForSingleObject(threadHandle, INFINITE);
+		CloseHandle(threadHandle);
+
+		Message msg;
+		MessageWriteHelper writer;
+		OperationAnswer answer = {};
+		answer.operationAnswer = moveObj.done
+			? OperationAnswer::OperationAnswers::OA_Success
+			: OperationAnswer::OperationAnswers::OA_Failed;
+
+		msg.setContentAndTypeId(answer);
+
+		if (!WriteAMessage(writer, msg, clientSock))
+			return false;
+
+		return moveObj.dwErrCode == ERROR_SUCCESS ||
+			moveObj.dwErrCode == ERROR_CANCELLED;
+	}
+	return true;
+}
+
+bool ClientSocket::DealCopyFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	class CopyOperationObject : DefaultCopyMoveOperationCallback
+	{
+	public:
+		bool done;
+		DWORD dwErrCode;
+		FileOperationRequest* request;
+		SOCKET clientSock;
+		bool failed;
+		CopyOperationObject(FileOperationRequest* _request, SOCKET _clientSock)
+			: request(_request), dwErrCode(ERROR_SUCCESS),
+			done(false), clientSock(_clientSock), failed(false) {
+		}
+
+		virtual CallFeedback DoNextNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory)
+		{
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				u_long bytesAvailable = 0;
+				int ret = ioctlsocket(clientSock, FIONREAD, &bytesAvailable);
+
+				if (ret == 0 && bytesAvailable != 0)
+				{
+					Message msg;
+					MessageReadHelper reader;
+					if (!ReadAMessage(reader, msg, clientSock) ||
+						msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+						return CallFeedback::Continue;
+
+					OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+					if (answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Cancel &&
+						answer->operationAnswer != OperationAnswer::OperationAnswers::OA_Failed)
+						return CallFeedback::Continue;
+					else
+						return CallFeedback::Cancel;
+				}
+			}
+
+			if (failed)
+				return CallFeedback::Cancel;
+
+			return CallFeedback::Continue;
+		}
+
+		virtual void DoneNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory)
+		{
+			DefaultCopyMoveOperationCallback::DoneNotice(pSourceFileName, pDestnationFileName, isCopy, isDirectory);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				Message msg;
+				MessageWriteHelper writer;
+				FileOperationResponse response;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status = FileOperationResponse::FileOperationResponseStatus::FORS_Ok;
+				response.sourceFileName = pSourceFileName;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					failed = true;
+
+				DelayAwhile();
+			}
+		}
+		virtual CallFeedback FailedNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::FailedNotice(pSourceFileName, pDestnationFileName, isCopy, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status
+					= FileOperationResponse::FileOperationResponseStatus::FORS_Failed |
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry;
+				response.sourceFileName = pSourceFileName;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return CallFeedback::Cancel;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return CallFeedback::Retry;
+				else
+					return CallFeedback::Cancel;
+			}
+			return CallFeedback::Cancel;
+		}
+		virtual CallFeedback RemoveSourceFailedNotice(LPCWSTR pSourceFileName, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::RemoveSourceFailedNotice(pSourceFileName, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status =
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry |
+					FileOperationResponse::FileOperationResponseStatus::FORS_RemoveSource;
+				response.sourceFileName = pSourceFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return CallFeedback::Cancel;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return CallFeedback::Retry;
+				else
+					return CallFeedback::Cancel;
+			}
+			return CallFeedback::Cancel;
+		}
+		virtual bool ReWriteDestNotice(LPCWSTR pDestnationFileName, bool isDirectory, DWORD dwErrCode)
+		{
+			DefaultCopyMoveOperationCallback::ReWriteDestNotice(pDestnationFileName, isDirectory, dwErrCode);
+			if (request->verb.flags & FileOperationRequest::FileOperationFlags::FOF_ShowProgess)
+			{
+				FileOperationResponse response;
+				Message msg;
+				MessageWriteHelper writer;
+				MessageReadHelper reader;
+				response.basicInfo.directory = isDirectory;
+				response.basicInfo.status =
+					FileOperationResponse::FileOperationResponseStatus::FORS_CanRetry |
+					FileOperationResponse::FileOperationResponseStatus::FORS_Rewrite;
+				response.destnationFileName = pDestnationFileName;
+
+				msg.setContentAndTypeId(response);
+
+				if (!WriteAMessage(writer, msg, clientSock))
+					return CallFeedback::Cancel;
+
+				if (!ReadAMessage(reader, msg, clientSock) ||
+					msg.getTypeId() != Message::MessageTypeIds::MT_OperationAnswerType)
+					return false;
+
+				OperationAnswer* answer = (OperationAnswer*)msg.getContentPtr();
+				if (answer->operationAnswer == OperationAnswer::OperationAnswers::OA_Retry)
+					return true;
+				else
+					return false;
+			}
+			return false;
+		}
+		void DoMoveOperation()
+		{
+			done = CopyMoveFileTreeWithCallback(request->src, request->dest, true, dwErrCode, *this);
+		}
+		virtual ~CopyOperationObject() {}
+	} copyObj(&request, clientSock);
+
+	auto funcObj = [](void* param) -> unsigned
+		{
+			CopyOperationObject* object = (CopyOperationObject*)param;
+			object->DoMoveOperation();
+			return 0;
+		};
+
+	HANDLE threadHandle = (HANDLE)_beginthreadex(NULL, 16 * 1024 * 1024
+		, funcObj, &copyObj, 0, NULL);
+
+	if (threadHandle != INVALID_HANDLE_VALUE && threadHandle != NULL)
+	{
+		WaitForSingleObject(threadHandle, INFINITE);
+		CloseHandle(threadHandle);
+
+		Message msg;
+		MessageWriteHelper writer;
+		OperationAnswer answer = {};
+		answer.operationAnswer = copyObj.done
+			? OperationAnswer::OperationAnswers::OA_Success
+			: OperationAnswer::OperationAnswers::OA_Failed;
+
+		msg.setContentAndTypeId(answer);
+
+		if (!WriteAMessage(writer, msg, clientSock))
+			return false;
+
+		return copyObj.dwErrCode == ERROR_SUCCESS ||
+			copyObj.dwErrCode == ERROR_CANCELLED;
+	}
+	return true;
 }
 
 bool ClientSocket::DealListFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
@@ -241,6 +623,14 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 	{
 		return DealDeleteFileOperationRequest(request, clientSock);
 	}
+	case FileOperationRequest::FileOperations::FO_Move:
+	{
+		return DealMoveFileOperationRequest(request, clientSock);
+	}
+	case FileOperationRequest::FileOperations::FO_Copy:
+	{
+		return DealCopyFileOperationRequest(request, clientSock);
+	}
 	default:
 	{
 		return false;
@@ -250,7 +640,6 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 
 bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HANDLE hLockMutex)
 {
-
 	if (hLockMutex == NULL)
 		return false;
 
@@ -315,7 +704,7 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 				ULONGLONG end = GetTickCount64() - start;
 
-				printf("Image restore time used %lld\n", end);
+				dbgprintf("Image restore time used %lld\n", end);
 
 				if (!WriteAMessage(writer, msg, clientSock))
 					break;
@@ -339,7 +728,7 @@ void ClientSocket::RunHandler()
 		WinKernelInfo kernelInfo = {};
 
 		GetWinKernelInfo(&kernelInfo.kernelMajorVer, &kernelInfo.kernelMinorVer, &kernelInfo.arch);
-		printf("kernel version = %d,%d\n", kernelInfo.kernelMajorVer, kernelInfo.kernelMinorVer);
+		dbgprintf("kernel version = %d,%d\n", kernelInfo.kernelMajorVer, kernelInfo.kernelMinorVer);
 
 		writeMsg.setContentAndTypeId(kernelInfo);
 

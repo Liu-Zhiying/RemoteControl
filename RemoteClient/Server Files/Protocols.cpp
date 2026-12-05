@@ -389,7 +389,7 @@ void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen) const
 
 bytelen_t FileOperationResponse::getRawDataByteLen() const
 {
-	return sizeof basicInfo + StlContentLen(fileName);
+	return sizeof basicInfo + StlContentLen(sourceFileName) + StlContentLen(destnationFileName);
 }
 
 
@@ -404,7 +404,12 @@ bool FileOperationResponse::parseFromRawData(void* rawData, bytelen_t byteLen)
 		return false;
 
 	memcpy(&basicInfo, rawData, sizeof basicInfo);
-	fileName = (wchar_t*)((uint8_t*)rawData + sizeof basicInfo);
+	sourceFileName = (wchar_t*)((uint8_t*)rawData + sizeof basicInfo);
+
+	if (sizeof basicInfo + StlContentLen(sourceFileName) == byteLen)
+		return false;
+
+	destnationFileName = (wchar_t*)((uint8_t*)rawData + sizeof basicInfo + StlContentLen(sourceFileName));
 
 	return true;
 }
@@ -417,13 +422,15 @@ void FileOperationResponse::parseToRawData(void* rawData, bytelen_t byteLen) con
 	const uint8_t* dataPtrs[] =
 	{
 		(uint8_t*)&basicInfo,
-		(uint8_t*)fileName.c_str(),
+		(uint8_t*)sourceFileName.c_str(),
+		(uint8_t*)destnationFileName.c_str()
 	};
 	
 	const size_t dataLens[] =
 	{
 		sizeof basicInfo,
-		StlContentLen(fileName),
+		StlContentLen(sourceFileName),
+		StlContentLen(destnationFileName),
 	};
 
 	const size_t dataCount = sizeof dataPtrs / sizeof dataPtrs[0];

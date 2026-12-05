@@ -235,6 +235,7 @@ struct FileOperationRequest : public ContentConvertable
 		FO_Upload = 3,
 		FO_Delete = 4,
 		FO_Move = 5,
+		FO_Copy = 6,
 	};
 
 	enum FileTypes
@@ -332,6 +333,8 @@ struct FileOperationResponse : ContentConvertable
 		FORS_Ok = 0x0,
 		FORS_Failed = 0x1,
 		FORS_CanRetry = 0x2,
+		FORS_Rewrite = 0x4,
+		FORS_RemoveSource = 0x8
 	};
 	struct BasicInfoType
 	{
@@ -340,7 +343,8 @@ struct FileOperationResponse : ContentConvertable
 		flags_t directory;
 		BasicInfoType() : status(FileOperationResponse::FORS_Ok), directory(0) {}
 	} basicInfo;
-	std::wstring fileName;
+	std::wstring sourceFileName;
+	std::wstring destnationFileName;
 	virtual bytelen_t getRawDataByteLen() const override;
 	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;
 	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const override;

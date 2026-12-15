@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="..\packages\vcpkg.D.vcpkg.1.0.0\build\native\vcpkg.D.vcpkg.props" Condition="Exists('..\packages\vcpkg.D.vcpkg.1.0.0\build\native\vcpkg.D.vcpkg.props')" />
   <ItemGroup Label="ProjectConfigurations">
@@ -221,6 +221,7 @@
     <ClInclude Include="Server Files\ScreenCapture.h" />
     <ClInclude Include="Server Files\Utils.h" />
     <ClInclude Include="Server Files\WinInfo.h" />
+    <ClInclude Include="SetNameDialog.h" />
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
@@ -238,6 +239,7 @@
     <ClCompile Include="Server Files\ScreenCapture.cpp" />
     <ClCompile Include="Server Files\Utils.cpp" />
     <ClCompile Include="Server Files\WinInfo.cpp" />
+    <ClCompile Include="SetNameDialog.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="RemoteClient.rc" />

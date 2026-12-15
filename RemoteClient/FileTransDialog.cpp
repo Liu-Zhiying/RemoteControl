@@ -8,6 +8,7 @@
 #include "ClientExt.h"
 #include "Server Files/WinInfo.h"
 #include "RemoteOperationDialogThread.h"
+#include "SetNameDialog.h"
 #include <process.h>
 #include <stdio.h>
 #include <algorithm>
@@ -63,6 +64,7 @@ BEGIN_MESSAGE_MAP(CFileTransDialog, CDialogEx)
 	ON_COMMAND(ID_FILE_COPY, &CFileTransDialog::OnFileCopy)
 	ON_COMMAND(ID_FILE_CUT, &CFileTransDialog::OnFileCut)
 	ON_COMMAND(ID_FILE_PASTE, &CFileTransDialog::OnFilePaste)
+	ON_COMMAND(ID_FILE_RENAME, &CFileTransDialog::OnFileRename)
 END_MESSAGE_MAP()
 
 LRESULT CFileTransDialog::CFileOperationController::OnThreadReady(WPARAM wParam, LPARAM lParam)
@@ -117,9 +119,36 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 	Message* pMessage = (Message*)wParam;
 	if (pMessage != NULL)
 	{
+		//
+		if (GetOperation() == CFileTransDialog::CFileOperationController::Operations::Rename)
+		{
+			if (pMessage->getTypeId() == Message::MT_OperationAnswerType)
+			{
+				OperationAnswer answer = *(OperationAnswer*)pMessage->getContentPtr();
+
+				CString messageContent = L"Rename file ";
+
+				messageContent += GetOperationFileList().begin()->c_str();
+				messageContent += L" to ";
+				messageContent += (GetOperationFileList().begin()++)->c_str();
+				messageContent += L" ";
+				messageContent += answer.operationAnswer == OperationAnswer::OA_Success ? "successfully" : "failed";
+
+				dlg.MessageBox(messageContent, _T("Notice"), MB_OK);
+
+				dlg.statusText.SetWindowText(messageContent);
+			}
+
+			SetOperation(CFileTransDialog::CFileOperationController::Operations::NoOperation);
+			SetOperationFileList(std::list<std::wstring>());
+
+			dlg.PostMessage(WM_FLUSH, 0, 0);
+		}
 		//如果在更新数据，消息包传递給数据更新函数
-		if (IsUpdating())
+		else if (IsUpdating())
+		{
 			EndUpdateFileList(pMessage);
+		}
 		else if (pMessage->getTypeId() == Message::MessageTypeIds::MT_WinKernelInfoType)
 		{
 			WinKernelInfo* pRemoteKernelInfo = (WinKernelInfo*)pMessage->getContentPtr();
@@ -626,4 +655,41 @@ void CFileTransDialog::OnFilePaste()
 		this->MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
 		delete pNewThread;
 	}
+}
+
+void CFileTransDialog::OnFileRename()
+{
+	// TODO: 在此添加命令处理程序代码
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
+	int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+	std::wstring oldName = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+
+	if (pos != NULL)
+	{
+		this->MessageBox(_T("Please select one file to rename."), _T("Error"), MB_OK);
+		return;
+	}
+
+	CSetNameDialog setNameDlg;
+
+	setNameDlg.name = oldName.c_str();
+	if (setNameDlg.DoModal() != IDOK)
+		return;
+
+	std::wstring newName = setNameDlg.name.GetString();
+
+	Message* sndMsg = CREATE_EMPTY_MESSAGE();
+	FileOperationRequest request;
+	request.verb.operation = FileOperationRequest::FileOperations::FO_Rename;
+	request.src = pathRoot + L'\\' + oldName;
+	request.dest = pathRoot + L'\\' + newName;
+	
+	sndMsg->setContentAndTypeId(request);
+
+	fileOperationController.MessageSend(sndMsg);
+
+	fileOperationController.SetOperationFileList({ request.src, request.dest });
+
+	fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Rename);
 }

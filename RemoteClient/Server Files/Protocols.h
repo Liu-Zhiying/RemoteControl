@@ -236,6 +236,8 @@ struct FileOperationRequest : public ContentConvertable
 		FO_Delete = 4,
 		FO_Move = 5,
 		FO_Copy = 6,
+		FO_Rename = 7,
+		FO_Create = 8,
 	};
 
 	enum FileTypes

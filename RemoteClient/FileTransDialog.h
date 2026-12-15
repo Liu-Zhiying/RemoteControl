@@ -63,6 +63,7 @@ public:
 			Delete = 1,
 			Copy = 2,
 			Cut = 3,
+			Rename = 4
 		} opt;
 		CFileOperationController(CFileTransDialog& _dialog) : dlg(_dialog), updating(false), isListDir(false), 
 			opt(Operations::NoOperation) {};
@@ -85,4 +86,5 @@ public:
 		bool CanDoOperation() { return opt != Operations::NoOperation; }
 		bool DoOperation();
 	} fileOperationController;
+	afx_msg void OnFileRename();
 };

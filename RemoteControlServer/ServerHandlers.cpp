@@ -562,6 +562,33 @@ bool ClientSocket::DealCopyFileOperationRequest(FileOperationRequest& request, S
 	return true;
 }
 
+bool ClientSocket::DealRenameFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	if (request.verb.operation != FileOperationRequest::FileOperations::FO_Rename)
+		return false;
+
+	Message msg;
+	MessageWriteHelper writer;
+	OperationAnswer answer = {};
+
+	BOOL ok = _wrename(request.src.c_str(), request.dest.c_str()) == 0;
+
+	if (ok)
+		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Success;
+	else
+	{
+		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
+		answer.win32ErrCode = GetLastError();
+	}
+
+	msg.setContentAndTypeId(answer);
+
+	if (!WriteAMessage(writer, msg, clientSock))
+		return false;
+
+	return true;
+}
+
 bool ClientSocket::DealListFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
 {
 	FileListResult result;
@@ -630,6 +657,10 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 	case FileOperationRequest::FileOperations::FO_Copy:
 	{
 		return DealCopyFileOperationRequest(request, clientSock);
+	}
+	case FileOperationRequest::FileOperations::FO_Rename:
+	{
+		return DealRenameFileOperationRequest(request, clientSock);
 	}
 	default:
 	{

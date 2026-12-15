@@ -45,7 +45,7 @@ private:
 	bool DealListFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 	bool DealMoveFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 	bool DealCopyFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
-
+	bool DealRenameFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 };
 
 #endif

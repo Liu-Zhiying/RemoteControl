@@ -11,6 +11,7 @@
 #define IDD_REMOTECTRL_DIALOG           134
 #define IDR_FILEOPTMENU                 136
 #define IDD_PROGRESS_DIALOG             137
+#define IDD_SETNAME                     139
 #define IDC_IPADDR                      1000
 #define IDC_PORT                        1001
 #define IDC_REMOTECTRL                  1002
@@ -28,6 +29,9 @@
 #define IDC_PROGESSTEXT                 1017
 #define IDC_BUTTON1                     1018
 #define IDC_FLUSHBTN                    1018
+#define IDC_NAME_STATIC                 1019
+#define IDC_EDIT1                       1020
+#define IDC_NAMEEDIT                    1020
 #define ID_Menu                         32776
 #define ID_FILE_COPY                    32777
 #define ID_FILE_CUT                     32778
@@ -35,14 +39,16 @@
 #define ID_FILE_PASTE                   32780
 #define ID_FILE_DOWNLOAD                32781
 #define ID_FILE_UPLOAD                  32782
+#define ID_FILE_RENAME                  32783
+#define ID_FILE_CREATEFOLDER            32784
 
 // Next default values for new objects
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        139
-#define _APS_NEXT_COMMAND_VALUE         32783
-#define _APS_NEXT_CONTROL_VALUE         1019
+#define _APS_NEXT_RESOURCE_VALUE        141
+#define _APS_NEXT_COMMAND_VALUE         32785
+#define _APS_NEXT_CONTROL_VALUE         1021
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

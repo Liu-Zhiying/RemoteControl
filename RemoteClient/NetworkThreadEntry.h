@@ -12,9 +12,20 @@
 //Socket 操作 失败
 #define THREAD_READY_SOCKET_FAILED 3
 
+//传输路径检查
+#define TRRANS_PATH_CHECK			1
+//传输请求发送
+#define TRANS_REQUEST_SEND			2
+//传输调用结果（win32 err code ERROR_SUCCESS 代表成功）
+#define TRANS_FUNCTION_RESULT		3
+
 //Message*的创建和销毁
 #define CREATE_EMPTY_MESSAGE() (new Message)
 #define DESTROY_MESSAGE(pMessage) delete ((Message*)(pMessage))
+
+//std::wstring（路径）的创建和销毁
+#define CREATE_EMPTY_PATH()		(new std::wstring)
+#define DELETE_PATH(pPath)		delete ((std::wstring*)(pPath))
 
 //线程入口函数
 unsigned WINAPI NetworkThreadEtry(void* param);
@@ -39,6 +50,18 @@ unsigned WINAPI NetworkThreadEtry(void* param);
 //wParam: Ptr for a Message object (Message*)
 //lParam: 0
 #define WM_RECVMSG (WM_USER + 4)
+//wParam Ptr for remote path.
+//lParam Ptr for local path.
+#define WM_SENDFILES (WM_USER + 5)
+//wParam Ptr for remote path.
+//lParam Ptr for local path.
+#define WM_RECVFILES (WM_USER + 6)
+//wParam win32 err code.
+//lParam step code for trans
+#define WM_SENDFILES_RESULT (WM_USER + 7)
+//wParam win32 err code.
+//lParam step code for trans
+#define WM_RECVFILES_RESULT (WM_USER + 8)
 
 #endif // !_NETWORK_THREAD_ENTRY_H
 

@@ -84,6 +84,15 @@
     <ClInclude Include="SetNameDialog.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="FileNetTransOperationDialog.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="FileNetTransOperationThread.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="FileNetTransOperationProgressCallback.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RemoteClient.cpp">
@@ -129,6 +138,12 @@
       <Filter>源文件\Server Files</Filter>
     </ClCompile>
     <ClCompile Include="SetNameDialog.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="FileNetTransOperationDialog.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="FileNetTransOperationThread.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>

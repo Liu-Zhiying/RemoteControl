@@ -574,12 +574,76 @@ bool ClientSocket::DealRenameFileOperationRequest(FileOperationRequest& request,
 	BOOL ok = _wrename(request.src.c_str(), request.dest.c_str()) == 0;
 
 	if (ok)
+	{
 		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Success;
+	}
 	else
 	{
 		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
 		answer.win32ErrCode = GetLastError();
 	}
+
+	msg.setContentAndTypeId(answer);
+
+	if (!WriteAMessage(writer, msg, clientSock))
+		return false;
+
+	return true;
+}
+
+bool ClientSocket::DealDownloadFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	DWORD dwErrCode = 0;
+	return SendFileTree(request.src, dwErrCode, clientSock);
+}
+
+bool ClientSocket::DealUploadFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	DWORD dwErrCode = 0;
+	return ReceiveFileTree(request.dest, dwErrCode, clientSock);
+}
+
+bool ClientSocket::DealCreateFileOperationRequest(FileOperationRequest& request, SOCKET clientSock)
+{
+	Message msg;
+	MessageWriteHelper writer;
+	OperationAnswer answer = {};
+
+	if (request.verb.fileType == FileOperationRequest::FileTypes::FT_Directory)
+	{
+		BOOL ok = CreateDirectoryW(request.dest.c_str(), NULL);
+
+		if (ok)
+		{
+			answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Success;
+		}
+		else
+		{
+			answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
+			answer.win32ErrCode = GetLastError();
+		}
+	}
+	else if (request.verb.fileType == FileOperationRequest::FileTypes::FT_SingleFile)
+	{
+		HANDLE hFile = CreateFileW(request.dest.c_str(), FILE_ALL_ACCESS, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+
+		if (hFile != INVALID_HANDLE_VALUE)
+		{
+			answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Success;
+			CloseHandle(hFile);
+		}
+		else
+		{
+			answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
+			answer.win32ErrCode = GetLastError();
+		}
+	}
+	else
+	{
+		answer.operationAnswer = OperationAnswer::OperationAnswers::OA_Failed;
+		answer.win32ErrCode = ERROR_UNSUPPORTED_TYPE;
+	}
+
 
 	msg.setContentAndTypeId(answer);
 
@@ -662,6 +726,18 @@ bool ClientSocket::DealFileOperationRequest(Message& msg, SOCKET clientSock, HAN
 	{
 		return DealRenameFileOperationRequest(request, clientSock);
 	}
+	case FileOperationRequest::FileOperations::FO_Upload:
+	{
+		return DealUploadFileOperationRequest(request, clientSock);
+	}
+	case FileOperationRequest::FileOperations::FO_Download:
+	{
+		return DealDownloadFileOperationRequest(request, clientSock);
+	}
+	case FileOperationRequest::FileOperations::FO_Create:
+	{
+		return DealCreateFileOperationRequest(request, clientSock);
+	}
 	default:
 	{
 		return false;
@@ -719,6 +795,7 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 				{
 					CursorPos* pPos = (CursorPos*)recvMsg.getContentPtr();
 					SetCursorPos(pPos->x, pPos->y);
+					break;
 				}
 				default:
 					break;

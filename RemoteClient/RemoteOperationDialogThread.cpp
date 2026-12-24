@@ -8,7 +8,7 @@ IMPLEMENT_DYNAMIC(CRemoteOperationDialogThread, CWinThread)
 
 LONG CRemoteOperationDialogThread::GetObjectCount()
 {
-	return objectCount;
+	return InterlockedCompareExchange(&objectCount, 0, 0);
 }
 
 bool CRemoteOperationDialogThread::HasObjectExist()

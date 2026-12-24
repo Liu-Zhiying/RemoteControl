@@ -1,5 +1,7 @@
 #include "NetworkThreadEntry.h"
+#include "FileNetTransOperationProgressCallback.h"
 #include "Server Files/Utils.h"
+#include "Server Files/FileOperations.h"
 #include <stdint.h>
 
 
@@ -130,6 +132,101 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 
 					DESTROY_MESSAGE(sendMsg);
 				}
+				break;
+			}
+			case WM_SENDFILES:
+			{
+				std::wstring* pRemotePath = (std::wstring*)msg.wParam;
+				std::wstring* pLocalPath = (std::wstring*)msg.lParam;
+
+				DWORD attribute = GetFileAttributesW(pLocalPath->c_str());
+
+				if (attribute == INVALID_FILE_ATTRIBUTES)
+				{
+					PostMessage((HWND)param, WM_SENDFILES_RESULT, TRRANS_PATH_CHECK, GetLastError());
+					continue;
+				}
+
+				MessageWriteHelper writter;
+				FileOperationRequest request;
+				Message message;
+				request.verb.operation = FileOperationRequest::FileOperations::FO_Upload;
+				request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
+				request.verb.fileType = attribute & FILE_ATTRIBUTE_DIRECTORY ? FileOperationRequest::FileTypes::FT_Directory : FileOperationRequest::FileTypes::FT_SingleFile;
+				request.dest = *pRemotePath;
+
+				message.setContentAndTypeId(request);
+
+				if (!WriteAMessage(writter, message, clientSock))
+				{
+					PostMessage((HWND)param, WM_SENDFILES_RESULT, TRANS_REQUEST_SEND, WSAGetLastError());
+					continue;
+				}
+
+				DWORD errCode = 0;
+
+				FileNetTransOperationProgressCallback callback((HWND)param);
+
+				bool ok = SendFileTree(*pLocalPath, errCode, clientSock, &callback);
+
+				if (ok)
+					PostMessage((HWND)param, WM_SENDFILES_RESULT, TRANS_FUNCTION_RESULT, ERROR_SUCCESS);
+				else
+					PostMessage((HWND)param, WM_SENDFILES_RESULT, TRANS_FUNCTION_RESULT, errCode != ERROR_SUCCESS ? errCode : ERROR_TIMEOUT);
+
+				DELETE_PATH(pLocalPath);
+				DELETE_PATH(pRemotePath);
+				break;
+			}
+			case WM_RECVFILES:
+			{
+				std::wstring* pRemotePath = (std::wstring*)msg.wParam;
+				std::wstring* pLocalPath = (std::wstring*)msg.lParam;
+
+				DWORD attribute = GetFileAttributesW(pLocalPath->c_str());
+
+				if (attribute == INVALID_FILE_ATTRIBUTES)
+				{
+					PostMessage((HWND)param, WM_RECVFILES_RESULT, TRRANS_PATH_CHECK, GetLastError());
+					continue;
+				}
+
+				if (!(attribute & FILE_ATTRIBUTE_DIRECTORY))
+				{
+					PostMessage((HWND)param, WM_RECVFILES_RESULT, TRRANS_PATH_CHECK, ERROR_DIRECTORY);
+					continue;
+				}
+
+				MessageWriteHelper writter;
+				FileOperationRequest request;
+				Message message;
+				request.verb.operation = FileOperationRequest::FileOperations::FO_Download;
+				request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
+				request.verb.fileType = 0;
+				request.src = *pRemotePath;
+
+				message.setContentAndTypeId(request);
+
+				if (!WriteAMessage(writter, message, clientSock))
+				{
+					PostMessage((HWND)param, WM_RECVFILES_RESULT, TRANS_REQUEST_SEND, WSAGetLastError());
+					continue;
+				}
+
+				DWORD errCode = 0;
+
+				FileNetTransOperationProgressCallback callback((HWND)param);
+
+				bool ok = ReceiveFileTree(*pLocalPath, errCode, clientSock, &callback);
+
+				if (ok)
+					PostMessage((HWND)param, WM_RECVFILES_RESULT, TRANS_FUNCTION_RESULT, ERROR_SUCCESS);
+				else
+					PostMessage((HWND)param, WM_RECVFILES_RESULT, TRANS_FUNCTION_RESULT, errCode != ERROR_SUCCESS ? errCode : ERROR_TIMEOUT);
+
+				DELETE_PATH(pLocalPath);
+				DELETE_PATH(pRemotePath);
+				break;
 			}
 			default:
 			{

@@ -8,6 +8,7 @@
 #include "FileTransDialog.h"
 #include "RemoteControlDialog.h"
 #include "RemoteOperationDialogThread.h"
+#include "FileNetTransOperationThread.h"
 #include "ClientExt.h"
 #include <stdio.h>
 
@@ -79,6 +80,7 @@ BOOL CRemoteClientApp::InitInstance()
 	#pragma warning(disable : 4996)
 	AllocConsole();
 	freopen("CON", "w", stdout);
+	freopen("CON", "w", stderr);
 	freopen("CON", "r", stdin);
 #endif // _DEBUG
 
@@ -102,6 +104,7 @@ BOOL CRemoteClientApp::InitInstance()
 		CFileTransDialog fileTransDialog;
 		nResponse = fileTransDialog.DoModal();
 		while (CRemoteOperationDialogThread::HasObjectExist()) continue;
+		while (CFileNetTransOperationThread::HasObjectExist()) continue;
 		break;
 	}
 	case IDD_REMOTECTRL_DIALOG:

@@ -1,24 +1,11 @@
 #ifndef __FILE_OPERATIONS_H
 #define __FILE_OPERATIONS_H
 
+#include "Protocols.h"
 #include <Windows.h>
 #include <string>
 #include <stdint.h>
 #include <list>
-#include "DateTime.h"
-
-using filelen_t = uint64_t;
-
-struct FileInfo
-{
-	DWORD    dwFileAttributes;
-	DateTime creationTime;
-	DateTime lastAccessTime;
-	DateTime lastWriteTime;
-	DWORD    nFileSizeHigh;
-	DWORD    nFileSizeLow;
-	WCHAR    cFileName[MAX_PATH];
-};
 
 enum CallFeedback
 {
@@ -67,7 +54,7 @@ public:
 	virtual CallFeedback FailedNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory, DWORD dwErrCode) = 0;
 	virtual CallFeedback RemoveSourceFailedNotice(LPCWSTR pSourceFileName, bool isDirectory, DWORD dwErrCode) = 0;
 	virtual bool ReWriteDestNotice(LPCWSTR pDestnationFileName, bool isDirectory, DWORD dwErrCode) = 0;
-	virtual ~ICopyMoveOperationCallback() {};
+	virtual ~ICopyMoveOperationCallback() {}
 };
 
 class DefaultCopyMoveOperationCallback : public ICopyMoveOperationCallback
@@ -78,8 +65,30 @@ public:
 	virtual CallFeedback FailedNotice(LPCWSTR pSourceFileName, LPCWSTR pDestnationFileName, bool isCopy, bool isDirectory, DWORD dwErrCode);
 	virtual CallFeedback RemoveSourceFailedNotice(LPCWSTR pSourceFileName, bool isDirectory, DWORD dwErrCode);
 	virtual bool ReWriteDestNotice(LPCWSTR pDestnationFileName, bool isDirectory, DWORD dwErrCode);
-	virtual ~DefaultCopyMoveOperationCallback() {};
+	virtual ~DefaultCopyMoveOperationCallback() {}
 };
+
+class IFileNetTransOperationCallback
+{
+public:
+	virtual CallFeedback DoNextNotice(LPCWSTR filename, bool isSend, bool isDirectory) = 0;
+	virtual void DoneNotice(LPCWSTR filename, UINT64 startIndex, UINT64 size, UINT64 fileSize, bool isSend, bool isDirectory) = 0;
+	virtual CallFeedback FailedNotice(LPCWSTR filename, UINT64 startIndex, UINT64 size, UINT64 fileSize, bool isSend, bool isDirectory, DWORD dwErrCode) = 0;
+	virtual void OtherMessageReceive(Message& message) = 0;
+	virtual ~IFileNetTransOperationCallback() {}
+};
+
+class DefaultFileNetTransOperationCallback : public IFileNetTransOperationCallback
+{
+public:
+	virtual CallFeedback DoNextNotice(LPCWSTR filename, bool isSend, bool isDirectory);
+	virtual void DoneNotice(LPCWSTR filename, UINT64 startIndex, UINT64 size, UINT64 fileSize, bool isSend, bool isDirectory);
+	virtual CallFeedback FailedNotice(LPCWSTR filename, UINT64 startIndex, UINT64 size, UINT64 fileSize, bool isSend, bool isDirectory, DWORD dwErrCode);
+	virtual void OtherMessageReceive(Message& message);
+	virtual ~DefaultFileNetTransOperationCallback() {}
+};
+
+extern DefaultFileNetTransOperationCallback defaultFileNetTransOperationCallbackObj;
 
 //获取盘符
 std::wstring GetMountedPartitionLetters();
@@ -89,10 +98,13 @@ bool ListSubItems(LPCWSTR lpszwPath, std::list<FileInfo>& infos, DWORD& dwErrCod
 bool DeleteFileTreeWithCallback(std::wstring root, DWORD& dwErrCode, IDeleteOperationCallback& callback);
 bool DeleteFileTreeWithCallback(std::wstring root, DWORD& dwErrCode);
 bool DeleteFileTreeWithCallback(std::wstring root);
-
+//复制移动目录
 bool CopyMoveFileTreeWithCallback(std::wstring sourceRoot, std::wstring DestRoot, bool isCopy, DWORD& dwErrCode, ICopyMoveOperationCallback& callback);
 bool CopyMoveFileTreeWithCallback(std::wstring sourceRoot, std::wstring DestRoot, bool isCopy, DWORD& dwErrCode);
 bool CopyMoveFileTreeWithCallback(std::wstring sourceRoot, std::wstring DestRoot, bool isCopy);
+
+bool SendFileTree(std::wstring root, DWORD& dwErrCode, SOCKET socket, IFileNetTransOperationCallback* callback = &defaultFileNetTransOperationCallbackObj);
+bool ReceiveFileTree(std::wstring root, DWORD& dwErrCode, SOCKET socket, IFileNetTransOperationCallback* callback = &defaultFileNetTransOperationCallbackObj);
 
 #endif // __FILE_OPERATION_H
 

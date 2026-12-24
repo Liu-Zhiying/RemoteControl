@@ -202,6 +202,9 @@
     </ResourceCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClInclude Include="FileNetTransOperationProgressCallback.h" />
+    <ClInclude Include="FileNetTransOperationThread.h" />
+    <ClInclude Include="FileNetTransOperationDialog.h" />
     <ClInclude Include="ControllerBase.h" />
     <ClInclude Include="ClientExt.h" />
     <ClInclude Include="RemoteControlDialog.h" />
@@ -225,6 +228,8 @@
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="FileNetTransOperationThread.cpp" />
+    <ClCompile Include="FileNetTransOperationDialog.cpp" />
     <ClCompile Include="ClientExt.cpp" />
     <ClCompile Include="RemoteControlDialog.cpp" />
     <ClCompile Include="RemoteOperationDialogThread.cpp" />

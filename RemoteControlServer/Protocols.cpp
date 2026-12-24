@@ -342,21 +342,31 @@ void FileListResult::parseToRawData(void* rawData, bytelen_t byteLen) const
 
 bytelen_t FileTransData::getRawDataByteLen() const
 {
-	return sizeof startIndex + sizeof(filelen_t) + StlContentLen(data) ;
+	return sizeof flags + sizeof startIndex + sizeof fileLen + StlContentLen(filePath) + StlContentLen(data);
 }
 
 bool FileTransData::parseFromRawData(void* rawData, bytelen_t byteLen)
 {
-	if (rawData == NULL || byteLen < sizeof startIndex + sizeof(filelen_t))
+	if (rawData == NULL || byteLen < sizeof flags + sizeof startIndex)
 		return false;
 
-	filelen_t dataByteLen = *((filelen_t*)rawData + 1);
-	if (dataByteLen > byteLen - sizeof startIndex - sizeof(filelen_t))
+	flags = *((flags_t*)rawData);
+	startIndex = *(filelen_t*)((uint8_t*)rawData + sizeof flags);
+	fileLen = *(filelen_t*)((uint8_t*)rawData + sizeof flags + sizeof fileLen);
+	
+	wchar_t* pSearchBegin = (wchar_t*)((uint8_t*)rawData + sizeof flags + sizeof startIndex + sizeof fileLen);
+	wchar_t* pSearchEnd = pSearchBegin + (byteLen - sizeof flags - sizeof startIndex + sizeof fileLen) / 2 + 1;
+
+	wchar_t* pNullTerminator = std::find(pSearchBegin, pSearchEnd, 0);
+
+	if (pNullTerminator == (wchar_t*)pSearchEnd)
 		return false;
 
-	startIndex = *(filelen_t*)byteLen;
-	data.resize(dataByteLen);
-	memcpy(data.data(), (uint8_t*)rawData + sizeof startIndex + sizeof(filelen_t), dataByteLen);
+	filePath = (wchar_t*)((uint8_t*)rawData + sizeof flags + sizeof startIndex + sizeof fileLen);
+	size_t contentLen = byteLen - sizeof flags - sizeof startIndex - sizeof fileLen - StlContentLen(filePath);
+
+	data.resize(contentLen);	
+	memcpy(data.data(), (uint8_t*)rawData + sizeof flags + sizeof startIndex + sizeof fileLen + StlContentLen(filePath), contentLen);
 
 	return true;
 }
@@ -364,21 +374,25 @@ bool FileTransData::parseFromRawData(void* rawData, bytelen_t byteLen)
 void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen) const
 {
 	if (rawData == NULL || byteLen < getRawDataByteLen())
-		return;	
+		return;
 
 	bytelen_t dataByteLen = data.size();
 
 	const uint8_t* dataPtrs[] =
 	{
+		(uint8_t*)&flags,
 		(uint8_t*)&startIndex,
-		(uint8_t*)&dataByteLen,
+		(uint8_t*)&fileLen,
+		(uint8_t*)filePath.c_str(),
 		data.data(),
 	};
 	
 	const size_t dataLens[] =
 	{
+		sizeof flags,
 		sizeof startIndex,
-		sizeof dataByteLen,
+		sizeof fileLen,
+		StlContentLen(filePath),
 		data.size(),
 	};
 

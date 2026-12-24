@@ -2,17 +2,31 @@
 #define __PROTOCOLS_H
 
 //#include "Crc.h"
-#include "FileOperations.h"
+//#include "FileOperations.h"
+#include "DateTime.h"
+#include <Windows.h>
 #include <stdint.h>
 #include <vector>
 #include <list>
 #include <string>
 #include <string.h>
 
+using filelen_t = uint64_t;
 using bytelen_t = uint64_t;
 using typeid_t = uint32_t;
 using flags_t = uint32_t;
 using crc32_t = uint32_t;
+
+struct FileInfo
+{
+	DWORD    dwFileAttributes;
+	DateTime creationTime;
+	DateTime lastAccessTime;
+	DateTime lastWriteTime;
+	DWORD    nFileSizeHigh;
+	DWORD    nFileSizeLow;
+	WCHAR    cFileName[MAX_PATH];
+};
 
 //可转换数据基类
 class ContentConvertable
@@ -358,10 +372,21 @@ struct FileOperationResponse : ContentConvertable
 //文件传输数据（传输文件的类容）
 struct FileTransData : ContentConvertable
 {
+	enum FileTransFlags
+	{
+		FTF_Directory = 0x1,
+		FTF_ItemTransEnd = 0x2,
+		FTF_TransEnd = 0x4
+	};
+
+	flags_t flags;
 	filelen_t startIndex;
+	//FTF_TransEnd时是win32错误代码
+	filelen_t fileLen;
+	std::wstring filePath;
 	std::vector<uint8_t> data;
 
-	FileTransData() : startIndex(0) {}
+	FileTransData() : startIndex(0), flags(0) {}
 
 	virtual bytelen_t getRawDataByteLen() const override;
 	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen) override;

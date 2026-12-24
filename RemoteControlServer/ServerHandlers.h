@@ -46,6 +46,10 @@ private:
 	bool DealMoveFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 	bool DealCopyFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
 	bool DealRenameFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
+	bool DealDownloadFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
+	bool DealUploadFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
+	bool DealCreateFileOperationRequest(FileOperationRequest& request, SOCKET clientSock);
+
 };
 
 #endif

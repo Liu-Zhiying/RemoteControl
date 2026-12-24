@@ -8,6 +8,7 @@
 #include "ClientExt.h"
 #include "Server Files/WinInfo.h"
 #include "RemoteOperationDialogThread.h"
+#include "FileNetTransOperationThread.h"
 #include "SetNameDialog.h"
 #include <process.h>
 #include <stdio.h>
@@ -65,6 +66,9 @@ BEGIN_MESSAGE_MAP(CFileTransDialog, CDialogEx)
 	ON_COMMAND(ID_FILE_CUT, &CFileTransDialog::OnFileCut)
 	ON_COMMAND(ID_FILE_PASTE, &CFileTransDialog::OnFilePaste)
 	ON_COMMAND(ID_FILE_RENAME, &CFileTransDialog::OnFileRename)
+	ON_COMMAND(ID_FILE_DOWNLOAD, &CFileTransDialog::OnFileDownload)
+	ON_COMMAND(ID_FILE_UPLOAD, &CFileTransDialog::OnFileUpload)
+	ON_COMMAND(ID_FILE_CREATEFOLDER, &CFileTransDialog::OnFileCreatefolder)
 END_MESSAGE_MAP()
 
 LRESULT CFileTransDialog::CFileOperationController::OnThreadReady(WPARAM wParam, LPARAM lParam)
@@ -119,8 +123,30 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 	Message* pMessage = (Message*)wParam;
 	if (pMessage != NULL)
 	{
-		//
-		if (GetOperation() == CFileTransDialog::CFileOperationController::Operations::Rename)
+		//如果是create folder操作，显示操作结果
+		if (GetOperation() == CFileTransDialog::CFileOperationController::Operations::CreateFolder)
+		{
+			if (pMessage->getTypeId() == Message::MT_OperationAnswerType)
+			{
+				OperationAnswer answer = *(OperationAnswer*)pMessage->getContentPtr();
+
+				CString messageContent = L"Create folder ";
+
+				messageContent += GetOperationFileList().begin()->c_str();
+				messageContent += answer.operationAnswer == OperationAnswer::OA_Success ? "successfully" : "failed";
+
+				dlg.MessageBox(messageContent, _T("Notice"), MB_OK);
+
+				dlg.statusText.SetWindowText(messageContent);
+			}
+
+			SetOperation(CFileTransDialog::CFileOperationController::Operations::NoOperation);
+			SetOperationFileList(std::list<std::wstring>());
+
+			dlg.PostMessage(WM_FLUSH, 0, 0);
+		}
+		//如果是rename操作，显示操作结果
+		else if (GetOperation() == CFileTransDialog::CFileOperationController::Operations::Rename)
 		{
 			if (pMessage->getTypeId() == Message::MT_OperationAnswerType)
 			{
@@ -130,7 +156,7 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 
 				messageContent += GetOperationFileList().begin()->c_str();
 				messageContent += L" to ";
-				messageContent += (GetOperationFileList().begin()++)->c_str();
+				messageContent += (++GetOperationFileList().begin())->c_str();
 				messageContent += L" ";
 				messageContent += answer.operationAnswer == OperationAnswer::OA_Success ? "successfully" : "failed";
 
@@ -692,4 +718,117 @@ void CFileTransDialog::OnFileRename()
 	fileOperationController.SetOperationFileList({ request.src, request.dest });
 
 	fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Rename);
+}
+
+void CFileTransDialog::OnFileDownload()
+{
+	// TODO: 在此添加命令处理程序代码
+	CString localPathRoot;
+
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	std::list<std::wstring> remoteItems;
+
+	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
+	while (pos != NULL)
+	{
+		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+		remoteItems.push_back(pathRoot + L'\\' + pathSub);
+	}
+
+	if (remoteItems.size() != 1)
+	{
+		MessageBox(_T("Please signle select items."), _T("Notice:"), MB_OK);
+		return;
+	}
+
+	CFolderPickerDialog dlg(NULL, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST, this);
+
+	// 可选：设置对话框标题
+	dlg.m_ofn.lpstrTitle = _T("请选择目标文件夹");
+
+	if (dlg.DoModal() == IDOK)
+		localPathRoot = dlg.GetPathName(); // 获取完整文件夹路径
+	else
+		return;
+
+	CFileNetTransOperationThread* pNewThread = new CFileNetTransOperationThread;
+
+	std::list<std::wstring>* pFileList = CREATE_TARGET_FILE_LIST();
+
+	*pFileList = fileOperationController.GetOperationFileList();
+
+	pNewThread->m_bAutoDelete = TRUE;
+	pNewThread->dialog.noticeWnd = *this;
+	pNewThread->dialog.isSend = false;
+	pNewThread->dialog.remotePathRoot = *remoteItems.begin();
+	pNewThread->dialog.pathRoot = localPathRoot;
+
+	if (!pNewThread->CreateThread())
+	{
+		this->MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
+		delete pNewThread;
+	}
+}
+
+void CFileTransDialog::OnFileUpload()
+{
+	// TODO: 在此添加命令处理程序代码
+	CString localPathRoot;
+
+	CFolderPickerDialog dlg(NULL, OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST, this);
+
+	// 可选：设置对话框标题
+	dlg.m_ofn.lpstrTitle = _T("请选择目标文件夹");
+
+	if (dlg.DoModal() == IDOK)
+		localPathRoot = dlg.GetPathName(); // 获取完整文件夹路径
+	else
+		return;
+
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+
+	CFileNetTransOperationThread* pNewThread = new CFileNetTransOperationThread;
+
+	std::list<std::wstring>* pFileList = CREATE_TARGET_FILE_LIST();
+
+	*pFileList = fileOperationController.GetOperationFileList();
+
+	pNewThread->m_bAutoDelete = TRUE;
+	pNewThread->dialog.noticeWnd = *this;
+	pNewThread->dialog.isSend = true;
+	pNewThread->dialog.remotePathRoot = pathRoot.c_str();
+	pNewThread->dialog.pathRoot = localPathRoot;
+
+	if (!pNewThread->CreateThread())
+	{
+		this->MessageBox(_T("Progress thread for operation creating failed\n"), _T("Error"), MB_OK);
+		delete pNewThread;
+	}
+}
+
+void CFileTransDialog::OnFileCreatefolder()
+{
+	// TODO: 在此添加命令处理程序代码
+	CSetNameDialog setNameDlg;
+
+	if (setNameDlg.DoModal() != IDOK)
+		return;
+
+	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+	std::wstring newName = setNameDlg.name.GetString();
+
+	Message* sndMsg = CREATE_EMPTY_MESSAGE();
+	FileOperationRequest request;
+	request.verb.operation = FileOperationRequest::FileOperations::FO_Create;
+	request.verb.fileType = FileOperationRequest::FileTypes::FT_Directory;
+	request.dest = pathRoot + L'\\' + newName;
+
+	sndMsg->setContentAndTypeId(request);
+
+	fileOperationController.MessageSend(sndMsg);
+
+	fileOperationController.SetOperationFileList({ request.dest });
+
+	fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::CreateFolder);
 }

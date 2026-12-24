@@ -40,7 +40,7 @@ private:
 	void OnSysCommand(UINT nID, LPARAM lParam);
 
 public:
-	afx_msg void OnDestroy();	
+	afx_msg void OnDestroy();
 	afx_msg LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam);
 	afx_msg LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam);
 	afx_msg void OnBnClickedCancelprogeess();

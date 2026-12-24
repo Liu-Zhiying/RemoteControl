@@ -9,7 +9,7 @@
 3. Compile projects in Visual Studio.
 
 ## Progress
-finished copy/cut function in remote file transform.
+finished upload/download/create_folder function in remote file transform.
 
 ## What next to do
 1. Finish upload/download function in remote file transform.

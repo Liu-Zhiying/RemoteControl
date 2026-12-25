@@ -762,64 +762,164 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 	}
 	else
 	{
-		const timeval no_wait = {};
-		FD_SET fd_list = {};
-		Message recvMsg;
-		MessageReadHelper readHelper;
-		MessageWriteHelper writer;
-
-		readHelper.initMessage(recvMsg);
-		while (true)
+		struct SyncInfo
 		{
-			bool failed = false;
-			FD_ZERO(&fd_list);
-			FD_SET(clientSock, &fd_list);
-			if (select((int)clientSock + 1, NULL, NULL, &fd_list, &no_wait) > 0
-				&& FD_ISSET(clientSock, &fd_list))
-				break;
-			while (select((int)clientSock + 1, &fd_list, NULL, NULL, &no_wait) > 0
-				&& FD_ISSET(clientSock, &fd_list))
+			LONG exitThread;
+			SOCKET clientSock;
+		};
+
+		auto sendImageThreadEntry = [](LPVOID pParam) -> unsigned
 			{
-				ReadWriteOperation operation = readHelper.getNextReadOperation();
-				int len = recv(clientSock, (char*)operation.dataStart, (int)operation.dataByteLen, 0);
-				if (!readHelper.readOperationFeedback(len, len <= 0 && WSAGetLastError() != EINTR))
-					break;
-			}
-			if (readHelper.getFlags() & ReadWriteFlags::RWF_Failed)
-				break;
-			else if (readHelper.getFlags() & ReadWriteFlags::RWF_Finished)
+				SyncInfo* pInfo = (SyncInfo*)pParam;
+				MessageWriteHelper writer;
+				Message msg;
+
+				while (!InterlockedCompareExchange(&pInfo->exitThread, 0, 0))
+				{
+					LARGE_INTEGER frequency = {};
+					LARGE_INTEGER start = {};
+					LARGE_INTEGER end = {};
+
+					QueryPerformanceFrequency(&frequency);
+					QueryPerformanceCounter(&start);
+
+					ScreenImageTransHelper::fillMessageWithImage(msg,
+						ScreenCapture::getInstance());
+
+					QueryPerformanceCounter(&end);
+
+					dbgprintf("Image restore time used %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
+
+					if (!WriteAMessage(writer, msg, pInfo->clientSock))
+						break;
+				}
+
+				return 0;
+			};
+
+		SyncInfo syncInfo = {};
+
+		syncInfo.exitThread = 0;
+		syncInfo.clientSock = clientSock;
+
+		HANDLE hThread = (HANDLE)_beginthreadex(NULL, 0, sendImageThreadEntry, &syncInfo, 0, NULL);
+
+		if (hThread != NULL)
+		{
+			MessageReadHelper reader;
+			Message recvMsg;
+
+			while (true)
 			{
-				switch (recvMsg.getTypeId())
+				if (ReadAMessage(reader, recvMsg, clientSock))
 				{
-				case Message::MessageTypeIds::MT_CursorPosType:
+					switch (recvMsg.getTypeId())
+					{
+					case Message::MessageTypeIds::MT_CursorPosType:
+					{
+						CursorPos* pPos = (CursorPos*)recvMsg.getContentPtr();
+						SetCursorPos(pPos->x, pPos->y);
+						break;
+					}
+					case Message::MessageTypeIds::MT_MouseButtonInfo:
+					{
+						MouseButtonInfo* pInfo = (MouseButtonInfo*)recvMsg.getContentPtr();
+						
+						INPUT input = {};
+						input.type = INPUT_MOUSE;
+						input.mi.dwFlags = (pInfo->lButtonUp ? MOUSEEVENTF_LEFTUP : 0) |
+							(pInfo->lButtonDown ? MOUSEEVENTF_LEFTDOWN : 0) |
+							(pInfo->mButtonUp ? MOUSEEVENTF_MIDDLEUP : 0) |
+							(pInfo->mButtonDown ? MOUSEEVENTF_MIDDLEDOWN : 0) |
+							(pInfo->rButtonUp ? MOUSEEVENTF_RIGHTUP : 0) |
+							(pInfo->rButtonDown ? MOUSEEVENTF_RIGHTDOWN : 0);
+
+						SendInput(1, &input, sizeof input);
+
+						if (pInfo->lButtonDbClick)
+						{
+							INPUT inputs[2] = {};
+
+							inputs[0].type = INPUT_MOUSE;
+							inputs[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+
+							inputs[1].type = INPUT_MOUSE;
+							inputs[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+
+							SendInput(2, inputs, sizeof inputs[0]);
+
+							SendInput(2, inputs, sizeof inputs[0]);
+						}
+
+						if (pInfo->mButtonDbClick)
+						{
+							INPUT inputs[2] = {};
+
+							inputs[0].type = INPUT_MOUSE;
+							inputs[0].mi.dwFlags = MOUSEEVENTF_MIDDLEDOWN;
+
+							inputs[1].type = INPUT_MOUSE;
+							inputs[1].mi.dwFlags = MOUSEEVENTF_MIDDLEUP;
+
+							SendInput(2, inputs, sizeof inputs[0]);
+
+							SendInput(2, inputs, sizeof inputs[0]);
+						}
+
+						if (pInfo->rButtonDbClick)
+						{
+							INPUT inputs[2] = {};
+
+							inputs[0].type = INPUT_MOUSE;
+							inputs[0].mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+
+							inputs[1].type = INPUT_MOUSE;
+							inputs[1].mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+
+							SendInput(2, inputs, sizeof inputs[0]);
+
+							SendInput(2, inputs, sizeof inputs[0]);
+						}
+						
+						break;
+					}
+					case Message::MessageTypeIds::MT_CharInputInfo:
+					{
+						CharInputInfo* pInfo = (CharInputInfo*)recvMsg.getContentPtr();
+						
+						INPUT input = {};
+						input.type = INPUT_KEYBOARD;
+						input.ki.wScan = pInfo->_char;
+						input.ki.dwFlags = KEYEVENTF_UNICODE;
+
+						for (unsigned index = 0; index < pInfo->count;++index)
+							SendInput(1, &input, sizeof input);
+
+						break;
+					}
+					default:
+						continue;
+					}
+				}
+				else
 				{
-					CursorPos* pPos = (CursorPos*)recvMsg.getContentPtr();
-					SetCursorPos(pPos->x, pPos->y);
+					InterlockedCompareExchange(&syncInfo.exitThread, 0, 1);
 					break;
 				}
-				default:
-					break;
-				}
-				readHelper.initMessage(recvMsg);
 			}
-			else
-			{
 
-				ULONGLONG start = GetTickCount64();
+			WaitForSingleObject(hThread, INFINITE);
 
-				ScreenImageTransHelper::fillMessageWithImage(msg,
-					ScreenCapture::getInstance());
-
-				ULONGLONG end = GetTickCount64() - start;
-
-				dbgprintf("Image restore time used %lld\n", end);
-
-				if (!WriteAMessage(writer, msg, clientSock))
-					break;
-			}
+			CloseHandle(hThread);
 		}
+
+		
+
 		ReleaseMutex(hLockMutex);
 	}
+
+	closesocket(clientSock);
+
 	return false;
 }
 

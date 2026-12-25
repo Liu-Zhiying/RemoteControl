@@ -21,7 +21,6 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 
 	FD_SET statusSet = {};
 	const timeval timeout = {};
-
 	MessageReadHelper msgRecver;
 	Message* recvMsg = CREATE_EMPTY_MESSAGE();
 	msgRecver.initMessage(*recvMsg);

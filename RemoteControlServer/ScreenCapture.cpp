@@ -115,8 +115,7 @@ bool ScreenCapture::capture(D3DSURFACE_DESC* desc, bytelen_t* pByteLen, LPBYTE* 
 
 		D3DSURFACE_DESC _desc = {};
 
-		if (!DrawCursor(cursorX, cursorY))
-			break;
+		DrawCursor(cursorX, cursorY);
 
 		if (FAILED(pSurface->GetDesc(&_desc)))
 			break;
@@ -140,7 +139,7 @@ bool ScreenCapture::capture(D3DSURFACE_DESC* desc, bytelen_t* pByteLen, LPBYTE* 
 
 		if (tjCompress2(handle, (unsigned char*)lockRectInfo.pBits, _desc.Width,
 			0, _desc.Height, TJPF_RGBA, &pJpegBuf, &pJpegBufByteLen, TJSAMP_444,
-			70, TJFLAG_FASTDCT) ||
+			65, TJFLAG_FASTDCT) ||
 			pJpegBuf == NULL)
 			break;
 
@@ -216,6 +215,7 @@ bool ScreenImageTransHelper::fillMessageWithImage(Message& msg, ScreenCapture& c
 	else
 	{
 		msg.setContentByteLen(0);
+		msg.setCrc32();
 	}
 	return result;
 }

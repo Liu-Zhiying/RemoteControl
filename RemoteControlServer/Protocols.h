@@ -100,6 +100,10 @@ public:
 		MT_CursorPosType = 8,
 		//没有包体，代表发起远程控制
 		MT_RemoteControlRequest = 9,
+		//鼠标按键事件
+		MT_MouseButtonInfo = 10,
+		//字符输入事件
+		MT_CharInputInfo = 11,
 	};
 	//获取typeid
 	typeid_t getTypeId();
@@ -427,7 +431,43 @@ struct CursorPos
 	CursorPos() : x(0), y(0) {}
 	virtual typeid_t getTypeId() const
 	{
-		return Message::MessageTypeIds::MT_RemoteControlRequest;
+		return Message::MessageTypeIds::MT_CursorPosType;
+	}
+};
+
+struct MouseButtonInfo
+{
+	uint32_t lButtonDown : 1;
+	uint32_t lButtonUp : 1;
+	uint32_t mButtonDown : 1;
+	uint32_t mButtonUp : 1;
+	uint32_t rButtonDown : 1;
+	uint32_t rButtonUp : 1;
+
+	uint32_t lButtonDbClick : 1;
+	uint32_t mButtonDbClick : 1;
+	uint32_t rButtonDbClick : 1;
+
+	MouseButtonInfo() : lButtonDown(0), lButtonUp(0), mButtonDown(0), mButtonUp(0), rButtonDown(0), rButtonUp(0),
+						lButtonDbClick(0), mButtonDbClick(0), rButtonDbClick(0)
+	{}
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_MouseButtonInfo;
+	}
+};
+
+struct CharInputInfo
+{
+	unsigned int _char;
+	unsigned int count;
+
+	CharInputInfo() : _char(0), count(0)
+	{}
+
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_CharInputInfo;
 	}
 };
 

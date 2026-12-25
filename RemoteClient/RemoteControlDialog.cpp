@@ -49,7 +49,8 @@ IMPLEMENT_DYNAMIC(CRemoteControlDialog, CDialogEx)
 
 CRemoteControlDialog::CRemoteControlDialog(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_REMOTECTRL_DIALOG, pParent),
-	pD3d9Obj(NULL), pDevice(NULL), remoteControlController(*this)
+	pD3d9Obj(NULL), pDevice(NULL), remoteControlController(*this),
+	lButtonSetLast(false), mButtonSetLast(false), rButtonSetLast(false)
 {}
 
 CRemoteControlDialog::~CRemoteControlDialog()
@@ -124,7 +125,12 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 					D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &frameInfo.pSurface, NULL)))
 					break;
 
-				ULONGLONG start = GetTickCount64();
+				LARGE_INTEGER frequency = {};
+				LARGE_INTEGER start = {};
+				LARGE_INTEGER end = {};
+
+				QueryPerformanceFrequency(&frequency);
+				QueryPerformanceCounter(&start);
 
 				if (FAILED(frameInfo.pSurface->LockRect(&lockRectInfo, NULL, 0)))
 					break;
@@ -134,9 +140,9 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 
 				frameInfo.pSurface->UnlockRect();
 
-				ULONGLONG end = GetTickCount64() - start;
+				QueryPerformanceCounter(&end);
 
-				printf("Image restore time used %lld\n", end);
+				printf("Image restore time used %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
 
 				restoreSurfaceOk = true;
 
@@ -161,6 +167,17 @@ BEGIN_MESSAGE_MAP(CRemoteControlDialog, CDialogEx)
 	ON_WM_TIMER()
 	ON_MESSAGE(WM_THREADNOTIFY, OnThreadReady)
 	ON_MESSAGE(WM_RECVMSG, OnMessageRecv)
+	ON_WM_MOUSEMOVE()
+	ON_WM_LBUTTONDOWN()
+	ON_WM_LBUTTONUP()
+	ON_WM_MBUTTONDOWN()
+	ON_WM_MBUTTONUP()
+	ON_WM_RBUTTONUP()
+	ON_WM_RBUTTONDOWN()
+	ON_WM_LBUTTONDBLCLK()
+	ON_WM_MBUTTONDBLCLK()
+	ON_WM_XBUTTONDBLCLK()
+	ON_WM_CHAR()
 END_MESSAGE_MAP()
 
 // CRemoteControlDialog 消息处理程序
@@ -183,6 +200,8 @@ BOOL CRemoteControlDialog::OnInitDialog()
 
 		SetWindowPos(NULL, 0, 0, clientRect.right - clientRect.left
 			, clientRect.bottom - clientRect.top, SWP_NOMOVE);
+
+		SetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE, GetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE) | WS_SIZEBOX);
 
 		//创建专用的线程用于网络IO，使用Windows消息机制通讯
 		if (!remoteControlController.InitNetworkThread())
@@ -274,6 +293,7 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 		CRemoteControlController::FrameInfo info = remoteControlController.PopupFrame();
 		if (info.pSurface != NULL)
 		{
+			/*
 			RECT clientTargetRect = {}, screenRect = {}, clientRect = {};
 			UINT tempWidth = 0, tempHeight = 0;
 
@@ -336,6 +356,8 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 				SetWindowPos(NULL, 0, 0, clientTargetRect.right, clientTargetRect.bottom, SWP_NOMOVE);
 			}
 
+			*/
+
 			HDC hSurfaceDC = 0;
 			IDirect3DSurface9* pBackSurface = NULL;
 
@@ -344,8 +366,8 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 				D3DSURFACE_DESC desc;
 				pBackSurface->GetDesc(&desc);
 
-				clientTargetRect.right = desc.Width;
-				clientTargetRect.bottom = desc.Height;
+				//clientTargetRect.right = desc.Width;
+				//clientTargetRect.bottom = desc.Height;
 
 				RECT sourceRect = { 0,0,info.width,info.height };
 
@@ -375,4 +397,257 @@ LRESULT CRemoteControlDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 LRESULT CRemoteControlDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 {
 	return remoteControlController.OnMessageRecv(wParam, lParam);
+}
+
+void CRemoteControlDialog::OnMouseMove(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	RECT clientRect = {};
+	GetClientRect(&clientRect);
+
+	SIZE clientSize = { clientRect.right - clientRect.left, clientRect.bottom - clientRect.top };
+
+	SIZE frameSize = remoteControlController.GetFrameSize();
+
+	if (frameSize.cx == 0 && frameSize.cy == 0)
+		return CDialogEx::OnMouseMove(nFlags, point);
+
+	double xPercent = (double)point.x / (double)clientSize.cx;
+	double yPercent = (double)point.y / (double)clientSize.cy;
+
+	CursorPos framePoint = {};
+	Message* pMessage = CREATE_EMPTY_MESSAGE();
+	framePoint.x = frameSize.cx * xPercent;
+	framePoint.y = frameSize.cy * yPercent;
+
+	pMessage->setContentAndTypeId(framePoint);
+
+	remoteControlController.MessageSend(pMessage);
+
+	bool lButtonSet = nFlags & MK_LBUTTON;
+	bool rButtonSet = nFlags & MK_RBUTTON;
+	bool mButtonSet = nFlags & MK_MBUTTON;
+
+	MouseButtonInfo info;
+	pMessage = CREATE_EMPTY_MESSAGE();
+
+	if (lButtonSet != lButtonSetLast)
+	{
+		if (lButtonSet)
+			info.lButtonDown = 1;
+		else
+			info.lButtonUp = 1;
+	}
+
+	if (mButtonSet != mButtonSetLast)
+	{
+		if (mButtonSet)
+			info.mButtonDown = 1;
+		else
+			info.mButtonUp = 1;
+	}
+
+	if (rButtonSet != rButtonSetLast)
+	{
+		if (rButtonSet)
+			info.rButtonDown = 1;
+		else
+			info.rButtonUp = 1;
+	}
+
+	pMessage->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(pMessage);
+
+	lButtonSetLast = lButtonSet;
+	mButtonSetLast = mButtonSet;
+	rButtonSetLast = rButtonSet;
+
+	CDialogEx::OnMouseMove(nFlags, point);
+}
+
+void CRemoteControlDialog::OnMouseButtonStatusChange(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	Message* pMessage = CREATE_EMPTY_MESSAGE();
+
+	bool lButtonSet = nFlags & MK_LBUTTON;
+	bool rButtonSet = nFlags & MK_RBUTTON;
+	bool mButtonSet = nFlags & MK_MBUTTON;
+
+	MouseButtonInfo info;
+
+	if (lButtonSet != lButtonSetLast)
+	{
+		if (lButtonSet)
+			info.lButtonDown = 1;
+		else
+			info.lButtonUp = 1;
+	}
+
+	if (mButtonSet != mButtonSetLast)
+	{
+		if (mButtonSet)
+			info.mButtonDown = 1;
+		else
+			info.mButtonUp = 1;
+	}
+
+	if (rButtonSet != rButtonSetLast)
+	{
+		if (rButtonSet)
+			info.rButtonDown = 1;
+		else
+			info.rButtonUp = 1;
+	}
+	pMessage->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(pMessage);
+
+	lButtonSetLast = lButtonSet;
+	mButtonSetLast = mButtonSet;
+	rButtonSetLast = rButtonSet;
+}
+
+void CRemoteControlDialog::OnLButtonDown(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnLButtonDown(nFlags, point);
+}
+
+void CRemoteControlDialog::OnLButtonUp(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnLButtonUp(nFlags, point);
+}
+
+void CRemoteControlDialog::OnMButtonDown(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnMButtonDown(nFlags, point);
+}
+
+void CRemoteControlDialog::OnMButtonUp(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnMButtonUp(nFlags, point);
+}
+
+void CRemoteControlDialog::OnRButtonUp(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnRButtonUp(nFlags, point);
+}
+
+void CRemoteControlDialog::OnRButtonDown(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	OnMouseButtonStatusChange(nFlags, point);
+
+	CDialogEx::OnRButtonDown(nFlags, point);
+}
+
+void CRemoteControlDialog::OnLButtonDblClk(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	Message* pMessage = CREATE_EMPTY_MESSAGE();
+
+	MouseButtonInfo info;
+
+	info.lButtonDbClick = 1;
+
+	pMessage->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(pMessage);
+
+	CDialogEx::OnLButtonDblClk(nFlags, point);
+}
+
+void CRemoteControlDialog::OnMButtonDblClk(UINT nFlags, CPoint point)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	Message* pMessage = CREATE_EMPTY_MESSAGE();
+
+	MouseButtonInfo info;
+
+	info.mButtonDbClick = 1;
+
+	pMessage->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(pMessage);
+
+	CDialogEx::OnMButtonDblClk(nFlags, point);
+}
+
+void CRemoteControlDialog::OnXButtonDblClk(UINT nFlags, UINT nButton, CPoint point)
+{
+	// 该功能要求使用 Windows 2000 或更高版本。
+	// 符号 _WIN32_WINNT 和 WINVER 必须 >= 0x0500。
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+
+	Message* pMessage = CREATE_EMPTY_MESSAGE();
+
+	MouseButtonInfo info;
+
+	info.rButtonDbClick = 1;
+
+	pMessage->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(pMessage);
+
+	CDialogEx::OnXButtonDblClk(nFlags, nButton, point);
+}
+
+void CRemoteControlDialog::OnChar(UINT nChar, UINT nRepCnt, UINT nFlags)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	Message* msg = CREATE_EMPTY_MESSAGE();
+
+	CharInputInfo info = {};
+
+	info._char = nChar;
+	info.count = nRepCnt;
+
+	msg->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(msg);
+
+	CDialogEx::OnChar(nChar, nRepCnt, nFlags);
+}
+
+BOOL CRemoteControlDialog::PreTranslateMessage(MSG* pMsg)
+{
+	// TODO: 在此添加专用代码和/或调用基类
+
+	if (pMsg->message == WM_KEYDOWN || pMsg->message == WM_KEYUP)
+	{
+		MSG msgCopy = *pMsg;
+		::TranslateMessage(&msgCopy);
+	}
+
+	if (pMsg->message == WM_CHAR)
+	{
+		CRemoteControlDialog::OnChar((UINT)pMsg->wParam, (UINT)LOWORD(pMsg->lParam), (UINT)HIWORD(pMsg->lParam));
+		return TRUE;  // 阻止继续分发
+	}
+
+	return CDialogEx::PreTranslateMessage(pMsg);
 }

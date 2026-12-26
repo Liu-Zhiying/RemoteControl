@@ -104,6 +104,8 @@ public:
 		MT_MouseButtonInfo = 10,
 		//字符输入事件
 		MT_CharInputInfo = 11,
+		//键盘事件
+		MT_VirtualKeyInfo = 12,
 	};
 	//获取typeid
 	typeid_t getTypeId();
@@ -468,6 +470,24 @@ struct CharInputInfo
 	virtual typeid_t getTypeId() const
 	{
 		return Message::MessageTypeIds::MT_CharInputInfo;
+	}
+};
+
+
+struct VirtualKeyInfo
+{
+	// Win32 VK Code
+	unsigned int vkCode;
+	unsigned int count;
+	unsigned int isKeyDown : 1;
+	unsigned int isKeyUp : 1;
+
+	VirtualKeyInfo() : vkCode(0), count(0), isKeyDown(0), isKeyUp(0)
+	{}
+
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_VirtualKeyInfo;
 	}
 };
 

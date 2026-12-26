@@ -51,10 +51,12 @@ CRemoteControlDialog::CRemoteControlDialog(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_REMOTECTRL_DIALOG, pParent),
 	pD3d9Obj(NULL), pDevice(NULL), remoteControlController(*this),
 	lButtonSetLast(false), mButtonSetLast(false), rButtonSetLast(false)
-{}
+{
+}
 
 CRemoteControlDialog::~CRemoteControlDialog()
-{}
+{
+}
 
 void CRemoteControlDialog::DoDataExchange(CDataExchange* pDX)
 {
@@ -178,6 +180,8 @@ BEGIN_MESSAGE_MAP(CRemoteControlDialog, CDialogEx)
 	ON_WM_MBUTTONDBLCLK()
 	ON_WM_XBUTTONDBLCLK()
 	ON_WM_CHAR()
+	ON_WM_KEYDOWN()
+	ON_WM_KEYUP()
 END_MESSAGE_MAP()
 
 // CRemoteControlDialog 消息处理程序
@@ -636,7 +640,7 @@ void CRemoteControlDialog::OnChar(UINT nChar, UINT nRepCnt, UINT nFlags)
 BOOL CRemoteControlDialog::PreTranslateMessage(MSG* pMsg)
 {
 	// TODO: 在此添加专用代码和/或调用基类
-
+	/*
 	if (pMsg->message == WM_KEYDOWN || pMsg->message == WM_KEYUP)
 	{
 		MSG msgCopy = *pMsg;
@@ -648,6 +652,53 @@ BOOL CRemoteControlDialog::PreTranslateMessage(MSG* pMsg)
 		CRemoteControlDialog::OnChar((UINT)pMsg->wParam, (UINT)LOWORD(pMsg->lParam), (UINT)HIWORD(pMsg->lParam));
 		return TRUE;  // 阻止继续分发
 	}
+	*/
+	// 拦截键盘按下消息
+	if (pMsg->message == WM_KEYDOWN)
+	{
+		// 判断是否为回车键
+		if (pMsg->wParam == VK_RETURN)
+		{
+			CRemoteControlDialog::OnKeyDown(pMsg->wParam, LOWORD(pMsg->lParam), HIWORD(pMsg->wParam));
+			return TRUE;
+		}
+	}
 
 	return CDialogEx::PreTranslateMessage(pMsg);
+}
+
+void CRemoteControlDialog::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	Message* msg = CREATE_EMPTY_MESSAGE();
+
+	VirtualKeyInfo info = {};
+
+	info.vkCode = nChar;
+	info.count = nRepCnt;
+	info.isKeyDown = 1;
+
+	msg->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(msg);
+
+	//CDialogEx::OnKeyDown(nChar, nRepCnt, nFlags);
+}
+
+void CRemoteControlDialog::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags)
+{
+	// TODO: 在此添加消息处理程序代码和/或调用默认值
+	Message* msg = CREATE_EMPTY_MESSAGE();
+
+	VirtualKeyInfo info = {};
+
+	info.vkCode = nChar;
+	info.count = nRepCnt;
+	info.isKeyUp = 1;
+
+	msg->setContentAndTypeId(info);
+
+	remoteControlController.MessageSend(msg);
+
+	//CDialogEx::OnKeyUp(nChar, nRepCnt, nFlags);
 }

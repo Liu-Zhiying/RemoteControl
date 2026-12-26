@@ -897,6 +897,20 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 						break;
 					}
+					case Message::MessageTypeIds::MT_VirtualKeyInfo:
+					{
+						VirtualKeyInfo* pInfo = (VirtualKeyInfo*)recvMsg.getContentPtr();
+
+						INPUT input = {};
+						input.type = INPUT_KEYBOARD;
+						input.ki.wVk = pInfo->vkCode;
+						input.ki.dwFlags = pInfo->isKeyUp ? KEYEVENTF_KEYUP : 0;
+
+						for (unsigned index = 0; index < pInfo->count;++index)
+							SendInput(1, &input, sizeof input);
+
+						break;
+					}
 					default:
 						continue;
 					}

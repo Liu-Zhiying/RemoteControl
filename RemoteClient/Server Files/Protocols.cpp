@@ -1,6 +1,23 @@
 #include "Protocols.h"
 #include "Utils.h"
+#include "dbgprint.h"
 #include <cryptopp/crc.h>
+#include <cryptopp/aes.h>
+#include <cryptopp/gcm.h>
+#include <cryptopp/filters.h>
+#include <cryptopp/osrng.h>
+#include <cryptopp/secblock.h>
+
+static CryptoPP::SecByteBlock MakeAesKey(const std::wstring& wstr) {
+	static_assert(sizeof(wchar_t) == 2, "假设 wchar_t 为 2 字节(Windows)");
+	constexpr size_t KEY_LEN = 32;
+	CryptoPP::SecByteBlock key(KEY_LEN);
+	key.Assign(0, KEY_LEN);
+
+	size_t byteLen = (((wstr.size() * sizeof(wchar_t)) < (KEY_LEN)) ? (wstr.size() * sizeof(wchar_t)) : (KEY_LEN));
+	std::memcpy(key.data(), wstr.data(), byteLen);
+	return key;
+}
 
 typeid_t Message::getTypeId()
 {
@@ -376,8 +393,6 @@ void FileTransData::parseToRawData(void* rawData, bytelen_t byteLen) const
 	if (rawData == NULL || byteLen < getRawDataByteLen())
 		return;
 
-	bytelen_t dataByteLen = data.size();
-
 	const uint8_t* dataPtrs[] =
 	{
 		(uint8_t*)&flags,
@@ -450,4 +465,128 @@ void FileOperationResponse::parseToRawData(void* rawData, bytelen_t byteLen) con
 	const size_t dataCount = sizeof dataPtrs / sizeof dataPtrs[0];
 
 	FillData((uint8_t*)rawData, dataPtrs, dataLens, dataCount);
+}
+
+bool EncryptoedData::encryptoMessage(Message& message, const std::wstring& key)
+{
+	try {
+		// 基本检查：只读 message，不做任何修改
+		if (message.rawMsg.size() < Message::msgHeaderLen + Message::msgTailLen)
+			return false;
+		if (message.getTypeId() == Message::MT_EncryptoedData)
+			return false;
+
+		CryptoPP::SecByteBlock aesKey = MakeAesKey(key);
+
+		// 明文 = 原始 rawMsg 的拷贝（只读使用）
+		const std::vector<uint8_t> plainRaw = message.rawMsg;
+
+		// 生成 12 字节随机 IV（GCM 推荐 96-bit）
+		CryptoPP::AutoSeededRandomPool prng;
+		CryptoPP::SecByteBlock iv(12);
+		prng.GenerateBlock(iv, iv.size());
+
+		// GCM 加密：AuthenticatedEncryptionFilter 自动在密文末尾附加 16 字节 Tag
+		CryptoPP::GCM<CryptoPP::AES>::Encryption enc;
+		enc.SetKeyWithIV(aesKey, aesKey.size(), iv, iv.size());
+
+		std::string cipher;
+		CryptoPP::StringSource ss(
+			plainRaw.data(), plainRaw.size(), true,
+			new CryptoPP::AuthenticatedEncryptionFilter(
+				enc, new CryptoPP::StringSink(cipher)));
+
+		// ★ rawData = IV + 密文(含 Tag)，不带包头/typeid/CRC
+		rawData.clear();
+		rawData.reserve(iv.size() + cipher.size());
+		rawData.insert(rawData.end(), iv.begin(), iv.end());
+		rawData.insert(rawData.end(),
+			reinterpret_cast<const uint8_t*>(cipher.data()),
+			reinterpret_cast<const uint8_t*>(cipher.data()) + cipher.size());
+		
+		return true;
+	}
+	catch (...) {
+		return false;
+	}
+}
+bool EncryptoedData::decryptoMessage(Message& message, const std::wstring& key)
+{
+	try {
+		// 1. rawData 必须至少包含 IV(12) + GCM Tag(16)
+		if (rawData.size() < 12 + 16)
+			return false;
+
+		CryptoPP::SecByteBlock aesKey = MakeAesKey(key);
+		// 2. 拆出 IV 和 密文+Tag
+		CryptoPP::SecByteBlock iv(12);
+		std::memcpy(iv.data(), rawData.data(), 12);
+
+		const uint8_t* cipherPtr = rawData.data() + 12;
+		const size_t   cipherLen = rawData.size() - 12;
+
+		// 3. GCM 解密：AuthenticatedDecryptionFilter 自动校验末尾 16 字节 Tag
+		//    校验失败会抛异常，被 catch(...) 捕获后返回 false
+		CryptoPP::GCM<CryptoPP::AES>::Decryption dec;
+		dec.SetKeyWithIV(aesKey, aesKey.size(), iv.data(), iv.size());
+
+		std::string recovered;
+		CryptoPP::StringSource ss(
+			cipherPtr, cipherLen, true,
+			new CryptoPP::AuthenticatedDecryptionFilter(
+				dec, new CryptoPP::StringSink(recovered)));
+
+		// 4. 解密出的明文应是一个完整的原始 Message 包
+		//    先放进临时 vector，验证通过后再写回 message，避免污染调用方对象
+		std::vector<uint8_t> plainRaw(
+			reinterpret_cast<const uint8_t*>(recovered.data()),
+			reinterpret_cast<const uint8_t*>(recovered.data()) + recovered.size());
+
+		// 5. 基本长度检查：至少要有包头 + 包尾
+		if (plainRaw.size() < Message::msgHeaderLen + Message::msgTailLen)
+			return false;
+
+		// 6. 写回 message 并验证原始消息完整性（包头、contentLen、CRC）
+		message.rawMsg = std::move(plainRaw);
+
+		if (message.isValidMessage() != Message::MS_MessageOk) {
+			message.rawMsg.clear();   // 验证失败则清空，不留半截数据
+			return false;
+		}
+
+		return true;
+	}
+	catch (...) {
+		// Tag 校验失败 / 密文损坏 / 密钥错误 都走到这里
+		message.rawMsg.clear();
+		return false;
+	}
+}
+
+void EncryptoedData::parseToRawData(void* rawData, bytelen_t byteLen) const
+{
+	if (rawData == NULL || byteLen < getRawDataByteLen())
+		return;
+
+	const uint8_t* dataPtrs[] =
+	{
+		(uint8_t*)this->rawData.data()
+	};
+
+	const size_t dataLens[] =
+	{
+		this->rawData.size()
+	};
+
+	const size_t dataCount = sizeof dataPtrs / sizeof dataPtrs[0];
+
+	FillData((uint8_t*)rawData, dataPtrs, dataLens, dataCount);
+
+}
+
+bool EncryptoedData::parseFromRawData(void* rawData, bytelen_t byteLen)
+{
+	this->rawData.resize(byteLen);
+	memcpy((void*)this->rawData.data(), rawData, byteLen);
+	return true;
 }

@@ -34,6 +34,7 @@ BOOL CFileNetTransOperationThread::InitInstance()
 	CWinThread::InitInstance();
 	if (dialog.DoModal() == -1)
 		MessageBox(NULL, _T("Progress dialog for operation creating failed\n"), _T("Error"), MB_OK);
+	AfxPostQuitMessage(0);
 	return TRUE;
 }
 

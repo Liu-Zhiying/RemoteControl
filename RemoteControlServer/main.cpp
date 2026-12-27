@@ -1,12 +1,17 @@
 
 #include "ApplicationInit.h"
 #include "ServerHandlers.h"
+#include "Config.h"
 #include <stdio.h>
 
 int main(int argc, char** argv)
 {
 	if (!Application::getInstance().isInited())
 		return 0;
+
+	LoadConfig();
+
+	globalConfig.encryptoKey;
 	
 	if (argc > 1)
 	{
@@ -20,7 +25,7 @@ int main(int argc, char** argv)
 	else
 	{
 		ListenSocket sock;
-		sock.startListen(9000);
+		sock.startListen(globalConfig.listenPort);
 	}
 		
 	return 0;

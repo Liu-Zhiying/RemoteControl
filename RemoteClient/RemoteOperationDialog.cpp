@@ -6,6 +6,7 @@
 #include "RemoteOperationDialog.h"
 #include "NetworkThreadEntry.h"
 #include "ClientExt.h"
+#include "Server Files/Utils.h"
 
 #ifdef _DEBUG
 #define new DEBUG_NEW
@@ -110,25 +111,6 @@ LRESULT CRemoteOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam)
 	}
 	case THREAD_READY_SOCKET_READY:
 	{
-		itor = pFileList->begin();
-
-		FileOperationRequest request;
-		request.src = *itor;
-		request.dest = destPath;
-		request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
-		request.verb.operation = GetOperationCode();
-
-		Message* msg = CREATE_EMPTY_MESSAGE();
-		msg->setContentAndTypeId(request);
-
-		std::wstring statusText = L"Start ";
-		statusText += GetOperationString();
-		statusText += L" ";
-		statusText += *itor;
-		status.SetWindowText(statusText.c_str());
-
-		PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)msg, 0);
-
 		break;
 	}
 	case THREAD_READY_SOCKET_FAILED:
@@ -155,6 +137,13 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 	Message* msg = (Message*)wParam;
 	if (msg != NULL)
 	{
+		if (!CControllerBase::DecryptoMessage(msg))
+		{
+			MessageBox(_T("Network package decrypto error!"), _T("Error:"), MB_OK);
+			EndDialog(0);
+			return 0;
+		}
+
 		switch (msg->getTypeId())
 		{
 		case Message::MessageTypeIds::MT_FileOperationResponseType:
@@ -165,7 +154,11 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			if (response.basicInfo.status ==
 				FileOperationResponse::FileOperationResponseStatus::FORS_Ok)
 			{
+#if defined(UNICODE) || defined(_UNICODE)
 				CString statusText = (response.sourceFileName + _T(" is ") + GetOperationString() + _T("ed")).c_str();
+#else
+				CString statusText = (WideToMultiByte(response.sourceFileName) + _T(" is ") + GetOperationString() + _T("ed")).c_str();
+#endif
 				status.SetWindowText(statusText);
 			}
 
@@ -180,7 +173,11 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 					filename = response.sourceFileName;
 
 					CString msgBoxText = GetOperationString();
+#if defined(UNICODE) || defined(_UNICODE)
 					msgBoxText += (_T(" ") + filename + _T(" failed, retry?")).c_str();
+#else
+					msgBoxText += (_T(" ") + WideToMultiByte(filename) + _T(" failed, retry?")).c_str();
+#endif
 					int ret = this->MessageBox(msgBoxText, _T("Error:"), MB_YESNO);
 
 					OperationAnswer answer = {};
@@ -190,7 +187,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 					sndMsg->setContentAndTypeId(answer);
 
-					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+					CControllerBase::MessageSend(hNetworkThread, sndMsg);
 				}
 
 				if (response.basicInfo.status &
@@ -198,8 +195,12 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 				{
 					filename = response.sourceFileName;
 
-					CString msgBoxText = L"Remove source";
+					CString msgBoxText = _T("Remove source");
+#if defined(UNICODE) || defined(_UNICODE)
 					msgBoxText += (_T(" ") + filename + _T(" failed, retry?")).c_str();
+#else
+					msgBoxText += (_T(" ") + WideToMultiByte(filename) + _T(" failed, retry?")).c_str();
+#endif
 					int ret = this->MessageBox(msgBoxText, _T("Error:"), MB_YESNO);
 
 					OperationAnswer answer = {};
@@ -209,7 +210,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 					sndMsg->setContentAndTypeId(answer);
 
-					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+					CControllerBase::MessageSend(hNetworkThread, sndMsg);
 				}
 
 				if (response.basicInfo.status &
@@ -217,8 +218,12 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 				{
 					filename = response.destnationFileName;
 
-					CString msgBoxText = L"Rewrite";
+					CString msgBoxText = _T("Rewrite");
+#if defined(UNICODE) || defined(_UNICODE)
 					msgBoxText += (_T(" ") + filename + _T("?")).c_str();
+#else
+					msgBoxText += (_T(" ") + WideToMultiByte(filename) + _T("?")).c_str();
+#endif
 					int ret = this->MessageBox(msgBoxText, _T("Notice:"), MB_YESNO);
 
 					OperationAnswer answer = {};
@@ -228,7 +233,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 					sndMsg->setContentAndTypeId(answer);
 
-					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+					CControllerBase::MessageSend(hNetworkThread, sndMsg);
 				}
 			}
 
@@ -241,7 +246,11 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			{
 			case OperationAnswer::OA_Success:
 			{
-				std::wstring statusText = *itor + L" is " + GetOperationString();
+#if defined(UNICODE) || defined(_UNICODE)
+				tstring statusText = *itor + _T(" is ") + GetOperationString();
+#else
+				tstring statusText = WideToMultiByte(*itor) + _T(" is ") + GetOperationString();
+#endif
 				status.SetWindowText(statusText.c_str());
 				++itor;
 				if (itor == pFileList->end())
@@ -264,7 +273,7 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 
 					Message* sndMsg = CREATE_EMPTY_MESSAGE();
 					sndMsg->setContentAndTypeId(request);
-					PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+					CControllerBase::MessageSend(hNetworkThread, sndMsg);
 				}
 				break;
 			}
@@ -274,7 +283,11 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 				if (!canceled)
 				{
 					CString msgBoxText = GetOperationString();
+#if defined(UNICODE) || defined(_UNICODE)
 					msgBoxText += (*itor + _T(" failed")).c_str();
+#else
+					msgBoxText += (WideToMultiByte(*itor) + _T(" failed")).c_str();
+#endif
 
 					this->MessageBox(msgBoxText, _T("Error:"), MB_OK);
 					EndDialog(0);
@@ -284,6 +297,35 @@ LRESULT CRemoteOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam)
 			default:
 				break;
 			}
+
+			break;
+		}
+		case Message::MessageTypeIds::MT_WinKernelInfoType:
+		{
+			itor = pFileList->begin();
+
+			FileOperationRequest request;
+			request.src = *itor;
+			request.dest = destPath;
+			request.verb.flags = FileOperationRequest::FileOperationFlags::FOF_ShowProgess;
+			request.verb.operation = GetOperationCode();
+
+			Message* msg = CREATE_EMPTY_MESSAGE();
+			msg->setContentAndTypeId(request);
+
+			tstring statusText = _T("Start ");
+			statusText += GetOperationString();
+			statusText += _T(" ");
+#if defined(UNICODE) || defined (_UNICODE)
+			statusText += *itor;
+#else
+			statusText += WideToMultiByte(*itor);
+#endif
+			status.SetWindowText(statusText.c_str());
+
+			CControllerBase::MessageSend(hNetworkThread, msg);
+
+			break;
 		}
 		default:
 			break;
@@ -310,7 +352,7 @@ BOOL CRemoteOperationDialog::OnInitDialog()
 		RECT statusRect;
 		status.GetClientRect(&statusRect);
 		//字体初始化
-		if (!font.CreateFontW(16
+		if (!font.CreateFont(16
 			, 0, 0, 0, 0, 0, 0, 0, GB2312_CHARSET, 0, 0, 0, 0, _T("宋体")))
 			break;
 		status.SetFont(&font);
@@ -355,7 +397,7 @@ void CRemoteOperationDialog::OnBnClickedCancelprogeess()
 	sndMsg->setContentAndTypeId(answer);
 	canceled = true;
 
-	PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)sndMsg, 0);
+	CControllerBase::MessageSend(hNetworkThread, sndMsg);
 	// TODO: 在此添加控件通知处理程序代码
 	EndDialog(0);
 }

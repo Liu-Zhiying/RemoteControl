@@ -12,6 +12,8 @@
 #define IDR_FILEOPTMENU                 136
 #define IDD_PROGRESS_DIALOG             137
 #define IDD_SETNAME                     139
+#define IDD_DIALOG1                     141
+#define IDD_PASSWORD                    141
 #define IDC_IPADDR                      1000
 #define IDC_PORT                        1001
 #define IDC_REMOTECTRL                  1002
@@ -32,6 +34,7 @@
 #define IDC_NAME_STATIC                 1019
 #define IDC_EDIT1                       1020
 #define IDC_NAMEEDIT                    1020
+#define IDC_TITLE                       1021
 #define ID_Menu                         32776
 #define ID_FILE_COPY                    32777
 #define ID_FILE_CUT                     32778
@@ -46,9 +49,9 @@
 // 
 #ifdef APSTUDIO_INVOKED
 #ifndef APSTUDIO_READONLY_SYMBOLS
-#define _APS_NEXT_RESOURCE_VALUE        141
+#define _APS_NEXT_RESOURCE_VALUE        143
 #define _APS_NEXT_COMMAND_VALUE         32785
-#define _APS_NEXT_CONTROL_VALUE         1021
+#define _APS_NEXT_CONTROL_VALUE         1022
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

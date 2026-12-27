@@ -64,6 +64,8 @@ public:
 	} 
 };
 
+class EncryptoedData;
+
 //Message
 //原始数据包结构：
 //		typeid_t typeId;
@@ -77,6 +79,7 @@ class Message
 	static const bytelen_t msgHeaderLen = sizeof(flags_t) + sizeof(bytelen_t);
 	//包尾长度
 	static const bytelen_t msgTailLen = sizeof(crc32_t);
+
 public:
 	enum MessageTypeIds
 	{
@@ -106,6 +109,8 @@ public:
 		MT_CharInputInfo = 11,
 		//键盘事件
 		MT_VirtualKeyInfo = 12,
+		//加密数据包
+		MT_EncryptoedData = 13
 	};
 	//获取typeid
 	typeid_t getTypeId();
@@ -168,6 +173,7 @@ private:
 	friend class MessageWriteHelper;
 	//远程桌面的图像传输帮助类，用于把图像数据填充到Message对象
 	friend class ScreenImageTransHelper;
+	friend class EncryptoedData;
 };
 
 enum ReadWriteFlags
@@ -420,7 +426,7 @@ struct WinKernelInfo
 	WinKernelInfo() : arch(WA_UNKNOWN), kernelMajorVer(0), kernelMinorVer(0) {}
 	virtual typeid_t getTypeId() const
 	{
-		return Message::MessageTypeIds::MT_CursorPosType;
+		return Message::MessageTypeIds::MT_WinKernelInfoType;
 	}
 };
 
@@ -489,6 +495,30 @@ struct VirtualKeyInfo
 	{
 		return Message::MessageTypeIds::MT_VirtualKeyInfo;
 	}
+};
+
+class EncryptoedData : public ContentConvertable
+{
+	//12 Bytes IV + encryptoed data bytes
+	std::vector<uint8_t> rawData;
+
+public:
+	bool encryptoMessage(Message& message, const std::wstring& key);
+	bool decryptoMessage(Message& message, const std::wstring& key);
+
+	virtual typeid_t getTypeId() const
+	{
+		return Message::MessageTypeIds::MT_EncryptoedData;
+	}
+	// 获取转换数据包的长度
+	virtual bytelen_t getRawDataByteLen() const
+	{
+		return rawData.size();
+	}
+	// 转换到数据包
+	virtual void parseToRawData(void* rawData, bytelen_t byteLen) const;
+	// 从数据包转换到类型
+	virtual bool parseFromRawData(void* rawData, bytelen_t byteLen);
 };
 
 #endif

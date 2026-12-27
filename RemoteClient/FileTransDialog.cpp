@@ -10,6 +10,7 @@
 #include "RemoteOperationDialogThread.h"
 #include "FileNetTransOperationThread.h"
 #include "SetNameDialog.h"
+#include "Server Files/Utils.h"
 #include <process.h>
 #include <stdio.h>
 #include <algorithm>
@@ -96,8 +97,6 @@ LRESULT CFileTransDialog::CFileOperationController::OnThreadReady(WPARAM wParam,
 		dlg.GetDlgItem(IDC_SERVER)->EnableWindow(true);
 		dlg.GetDlgItem(IDC_SERVER)->SetWindowText(szBuffer);
 
-		//开始从根目录更新数据
-		BeginUpdateFileList(_T(""), true);
 		break;
 	}
 	case THREAD_READY_SOCKET_FAILED:
@@ -123,6 +122,13 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 	Message* pMessage = (Message*)wParam;
 	if (pMessage != NULL)
 	{
+		if (!CControllerBase::DecryptoMessage(pMessage))
+		{
+			dlg.MessageBox(_T("Network package decrypto error!"), _T("Error:"), MB_OK);
+			dlg.EndDialog(0);
+			return 0;
+		}
+
 		//如果是create folder操作，显示操作结果
 		if (GetOperation() == CFileTransDialog::CFileOperationController::Operations::CreateFolder)
 		{
@@ -130,7 +136,7 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 			{
 				OperationAnswer answer = *(OperationAnswer*)pMessage->getContentPtr();
 
-				CString messageContent = L"Create folder ";
+				CString messageContent = _T("Create folder ");
 
 				messageContent += GetOperationFileList().begin()->c_str();
 				messageContent += answer.operationAnswer == OperationAnswer::OA_Success ? "successfully" : "failed";
@@ -152,7 +158,7 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 			{
 				OperationAnswer answer = *(OperationAnswer*)pMessage->getContentPtr();
 
-				CString messageContent = L"Rename file ";
+				CString messageContent = _T("Rename file ");
 
 				messageContent += GetOperationFileList().begin()->c_str();
 				messageContent += L" to ";
@@ -181,7 +187,14 @@ LRESULT CFileTransDialog::CFileOperationController::OnMessageRecv(WPARAM wParam,
 			flags_t thisMachineArch;
 			GetWinKernelInfo(NULL, NULL, &thisMachineArch);
 			if (pRemoteKernelInfo->arch != thisMachineArch)
+			{
 				dlg.EndDialog(0);
+			}
+			else
+			{
+				//开始从根目录更新数据
+				BeginUpdateFileList(_T(""), true);
+			}
 		}
 		DESTROY_MESSAGE(pMessage);
 	}
@@ -208,6 +221,8 @@ LRESULT CFileTransDialog::OnFlush(WPARAM wParam, LPARAM lParam)
 void CFileTransDialog::OnNMDblclkView(NMHDR* pNMHDR, LRESULT* pResult)
 {
 	LPNMITEMACTIVATE pNMItemActivate = reinterpret_cast<LPNMITEMACTIVATE>(pNMHDR);
+	if (pNMItemActivate->iItem < 0)
+		return;
 	//是目录才更新数据
 	if (viewCtrl.GetItemData(pNMItemActivate->iItem) & FILE_ATTRIBUTE_DIRECTORY)
 	{
@@ -262,7 +277,11 @@ void CFileTransDialog::CFileOperationController::BeginUpdateFileList(CString new
 
 	FileOperationRequest request;
 
+#if defined(UNICODE) || defined(_UNICODE)
 	request.dest = newPath;
+#else
+	request.dest = MultiByteToWide(newPath.GetString());
+#endif
 	this->newPath = newPath;
 	if (isListDir && newPath[0] != 0)
 	{
@@ -272,7 +291,12 @@ void CFileTransDialog::CFileOperationController::BeginUpdateFileList(CString new
 			request.dest += L"\\*";
 	}
 	//更新状态
+#if defined(UNICODE) || defined(_UNICODE)
 	dlg.statusText.SetWindowText((_T("List ") + request.dest).c_str());
+#else
+	dlg.statusText.SetWindowText((_T("List ") + WideToMultiByte(request.dest)).c_str());
+#endif
+	
 
 	request.verb.operation = FileOperationRequest::FileOperations::FO_List;
 
@@ -302,7 +326,11 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 			auto itor = result.infos.cbegin();
 			if (itor != result.infos.cend() && itor->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
 			{
-				request.dest = newPath + "\\*";
+#if defined(UNICODE) || defined(_UNICODE)
+				request.dest = newPath + L"\\*";
+#else
+				request.dest = MultiByteToWide(newPath.GetString()) + L"\\*";
+#endif
 			}
 			else
 			{
@@ -312,7 +340,11 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 
 				newPath.Delete((int)begIndex, (int)(endIndex - begIndex));
 
-				request.dest = newPath + "\\*";
+#if defined(UNICODE) || defined(_UNICODE)
+				request.dest = newPath + L"\\*";
+#else
+				request.dest = MultiByteToWide(newPath.GetString()) + L"\\*";
+#endif
 			}
 
 			Message* sendMsg = CREATE_EMPTY_MESSAGE();
@@ -337,7 +369,7 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 
 			dlg.viewCtrl.DeleteAllItems();
 
-			int imageIndex = !dlg.pathCtrl.GetWindowTextLengthW() ? 2 : 0;
+			int imageIndex = !dlg.pathCtrl.GetWindowTextLength() ? 2 : 0;
 			int count = 0;
 
 			for (auto beg = result.infos.cbegin(); beg != result.infos.cend(); ++beg)
@@ -345,9 +377,16 @@ void CFileTransDialog::CFileOperationController::EndUpdateFileList(Message* pMsg
 				if (imageIndex < 2)
 					imageIndex = beg->dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ? 1 : 0;
 
+#if defined(UNICODE) || defined(_UNICODE)
 				dlg.viewCtrl.InsertItem(LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM,
 					count, beg->cFileName, 0, 0, imageIndex,
 					beg->dwFileAttributes);
+#else
+				dlg.viewCtrl.InsertItem(LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM,
+					count, WideToMultiByte(beg->cFileName).c_str(), 0, 0, imageIndex,
+					beg->dwFileAttributes);
+#endif
+				
 
 				CString temp;
 				FORMAT_DATETIME_TO_CSTR(beg->lastWriteTime, temp);
@@ -482,7 +521,7 @@ BOOL CFileTransDialog::OnInitDialog()
 		if (viewCtrl.InsertColumn(SIZE_COLUMN_INDEX, _T("Size"), LVCFMT_LEFT, 180) == -1)
 			break;
 		//加载菜单
-		if (!menu.LoadMenuW(MAKEINTRESOURCE(IDR_FILEOPTMENU)))
+		if (!menu.LoadMenu(MAKEINTRESOURCE(IDR_FILEOPTMENU)))
 			break;
 
 		iStep = 2;
@@ -503,13 +542,13 @@ BOOL CFileTransDialog::OnInitDialog()
 		if (!viewImageList.Create(32, 32, ILC_COLOR32, 3, 1))
 			break;
 		//文件图标
-		if (viewImageList.Add(LoadIconW(hShell32, MAKEINTRESOURCE(1))) == -1)
+		if (viewImageList.Add(LoadIcon(hShell32, MAKEINTRESOURCE(1))) == -1)
 			break;
 		//文件夹图标
-		if (viewImageList.Add(LoadIconW(hShell32, MAKEINTRESOURCE(4))) == -1)
+		if (viewImageList.Add(LoadIcon(hShell32, MAKEINTRESOURCE(4))) == -1)
 			break;
 		//磁盘图标
-		if (viewImageList.Add(LoadIconW(hShell32, MAKEINTRESOURCE(9))) == -1)
+		if (viewImageList.Add(LoadIcon(hShell32, MAKEINTRESOURCE(9))) == -1)
 			break;
 		//设置列表
 		viewCtrl.SetImageList(&viewImageList, LVSIL_SMALL);
@@ -566,14 +605,25 @@ void CFileTransDialog::OnDestroy()
 void CFileTransDialog::OnFileDelete()
 {
 	// TODO: 在此添加命令处理程序代码
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
+	
 	std::list<std::wstring>* targetFiles = CREATE_TARGET_FILE_LIST();
 
 	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
 	while (pos != NULL)
 	{
 		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+
+#if defined(UNICODE) || defined (_UNICODE)
 		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+#else
+		std::wstring pathSub = MultiByteToWide(viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX).GetString());
+#endif
+		
 		targetFiles->push_back(pathRoot + L'\\' + pathSub);
 	}
 
@@ -603,14 +653,23 @@ void CFileTransDialog::OnFileCopy()
 	// TODO: 在此添加命令处理程序代码
 
 	//获取要复制的文件路径
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
+
 	std::list<std::wstring>* targetFiles = CREATE_TARGET_FILE_LIST();
 
 	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
 	while (pos != NULL)
 	{
 		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+#if defined(UNICODE) || defined (_UNICODE)
 		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+#else
+		std::wstring pathSub = MultiByteToWide(viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX).GetString());
+#endif
 		targetFiles->push_back(pathRoot + L'\\' + pathSub);
 	}
 
@@ -619,7 +678,12 @@ void CFileTransDialog::OnFileCopy()
 	if (fileOperationController.CanSetOperation())
 		fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Copy);
 
+#if defined(UNICODE) || defined(_UNICODE)
 	fileOperationController.SetOperationRoot(pathRoot.c_str());
+#else
+	fileOperationController.SetOperationRoot(WideToMultiByte(pathRoot).c_str());
+#endif
+	
 }
 
 void CFileTransDialog::OnFileCut()
@@ -627,14 +691,24 @@ void CFileTransDialog::OnFileCut()
 	// TODO: 在此添加命令处理程序代码
 
 	//获取要剪切的文件路径
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
+
 	std::list<std::wstring>* targetFiles = CREATE_TARGET_FILE_LIST();
 
 	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
 	while (pos != NULL)
 	{
 		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+
+#if defined(UNICODE) || defined (_UNICODE)
 		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+#else
+		std::wstring pathSub = MultiByteToWide(viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX).GetString());
+#endif
 		targetFiles->push_back(pathRoot + L'\\' + pathSub);
 	}
 
@@ -643,19 +717,37 @@ void CFileTransDialog::OnFileCut()
 	if (fileOperationController.CanSetOperation())
 		fileOperationController.SetOperation(CFileTransDialog::CFileOperationController::Operations::Cut);
 
+#if defined(UNICODE) || defined(_UNICODE)
 	fileOperationController.SetOperationRoot(pathRoot.c_str());
+#else
+	fileOperationController.SetOperationRoot(WideToMultiByte(pathRoot).c_str());
+#endif
 }
 
 void CFileTransDialog::OnFilePaste()
 {
 	// TODO: 在此添加命令处理程序代码
 
+
+#if defined(UNICODE) || defined (_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+
 	if (pathRoot == fileOperationController.GetOperationRoot())
 	{
 		this->MessageBox(_T("Can not copy/cut in same root directory."), _T("Error"), MB_OK);
 		return;
 	}
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+
+	if (pathRoot == MultiByteToWide(fileOperationController.GetOperationRoot()))
+	{
+		this->MessageBox(_T("Can not copy/cut in same root directory."), _T("Error"), MB_OK);
+		return;
+	}
+#endif
+
+	
 
 	CRemoteOperationDialogThread* pNewThread = new CRemoteOperationDialogThread;
 
@@ -686,10 +778,20 @@ void CFileTransDialog::OnFilePaste()
 void CFileTransDialog::OnFileRename()
 {
 	// TODO: 在此添加命令处理程序代码
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
+
 	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
 	int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+
+#if defined(UNICODE) || defined (_UNICODE)
 	std::wstring oldName = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+#else
+	std::wstring oldName = MultiByteToWide(viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX).GetString());
+#endif
 
 	if (pos != NULL)
 	{
@@ -703,7 +805,12 @@ void CFileTransDialog::OnFileRename()
 	if (setNameDlg.DoModal() != IDOK)
 		return;
 
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring newName = setNameDlg.name.GetString();
+#else
+	std::wstring newName = MultiByteToWide(setNameDlg.name.GetString());
+#endif
+	
 
 	Message* sndMsg = CREATE_EMPTY_MESSAGE();
 	FileOperationRequest request;
@@ -725,14 +832,25 @@ void CFileTransDialog::OnFileDownload()
 	// TODO: 在此添加命令处理程序代码
 	CString localPathRoot;
 
+#if defined(UNICODE) || defined (_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
+
 	std::list<std::wstring> remoteItems;
 
 	POSITION pos = viewCtrl.GetFirstSelectedItemPosition();
 	while (pos != NULL)
 	{
 		int itemIndex = viewCtrl.GetNextSelectedItem(pos);
+
+#if defined(UNICODE) || defined (_UNICODE)
 		std::wstring pathSub = viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX);
+#else
+		std::wstring pathSub = MultiByteToWide(viewCtrl.GetItemText(itemIndex, NAME_COLUMN_INDEX).GetString());
+#endif
+
 		remoteItems.push_back(pathRoot + L'\\' + pathSub);
 	}
 
@@ -762,7 +880,12 @@ void CFileTransDialog::OnFileDownload()
 	pNewThread->dialog.noticeWnd = *this;
 	pNewThread->dialog.isSend = false;
 	pNewThread->dialog.remotePathRoot = *remoteItems.begin();
+#if defined(UNICODE) || defined(_UNICODE)
 	pNewThread->dialog.pathRoot = localPathRoot;
+#else
+	pNewThread->dialog.pathRoot = MultiByteToWide(localPathRoot.GetString());
+#endif
+	
 
 	if (!pNewThread->CreateThread())
 	{
@@ -786,7 +909,11 @@ void CFileTransDialog::OnFileUpload()
 	else
 		return;
 
+#if defined(UNICODE) || defined (_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+#endif
 
 	CFileNetTransOperationThread* pNewThread = new CFileNetTransOperationThread;
 
@@ -798,7 +925,11 @@ void CFileTransDialog::OnFileUpload()
 	pNewThread->dialog.noticeWnd = *this;
 	pNewThread->dialog.isSend = true;
 	pNewThread->dialog.remotePathRoot = pathRoot.c_str();
+#if defined(UNICODE) || defined(_UNICODE)
 	pNewThread->dialog.pathRoot = localPathRoot;
+#else
+	pNewThread->dialog.pathRoot = MultiByteToWide(localPathRoot.GetString());
+#endif
 
 	if (!pNewThread->CreateThread())
 	{
@@ -815,8 +946,13 @@ void CFileTransDialog::OnFileCreatefolder()
 	if (setNameDlg.DoModal() != IDOK)
 		return;
 
+#if defined(UNICODE) || defined(_UNICODE)
 	std::wstring pathRoot = fileOperationController.GetCurrentPath();
 	std::wstring newName = setNameDlg.name.GetString();
+#else
+	std::wstring pathRoot = MultiByteToWide(fileOperationController.GetCurrentPath());
+	std::wstring newName = MultiByteToWide(setNameDlg.name.GetString());
+#endif
 
 	Message* sndMsg = CREATE_EMPTY_MESSAGE();
 	FileOperationRequest request;

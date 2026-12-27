@@ -207,6 +207,7 @@
     <ClInclude Include="FileNetTransOperationDialog.h" />
     <ClInclude Include="ControllerBase.h" />
     <ClInclude Include="ClientExt.h" />
+    <ClInclude Include="PasswordDialog.h" />
     <ClInclude Include="RemoteControlDialog.h" />
     <ClInclude Include="RemoteOperationDialogThread.h" />
     <ClInclude Include="FileTransDialog.h" />
@@ -216,6 +217,7 @@
     <ClInclude Include="RemoteClientDlg.h" />
     <ClInclude Include="RemoteOperationDialog.h" />
     <ClInclude Include="Resource.h" />
+    <ClInclude Include="Server Files\Config.h" />
     <ClInclude Include="Server Files\Crc.h" />
     <ClInclude Include="Server Files\DateTime.h" />
     <ClInclude Include="Server Files\dbgprint.h" />
@@ -228,9 +230,11 @@
     <ClInclude Include="targetver.h" />
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="ControllerBase.cpp" />
     <ClCompile Include="FileNetTransOperationThread.cpp" />
     <ClCompile Include="FileNetTransOperationDialog.cpp" />
     <ClCompile Include="ClientExt.cpp" />
+    <ClCompile Include="PasswordDialog.cpp" />
     <ClCompile Include="RemoteControlDialog.cpp" />
     <ClCompile Include="RemoteOperationDialogThread.cpp" />
     <ClCompile Include="FileTransDialog.cpp" />
@@ -238,6 +242,7 @@
     <ClCompile Include="RemoteClient.cpp" />
     <ClCompile Include="RemoteClientDlg.cpp" />
     <ClCompile Include="RemoteOperationDialog.cpp" />
+    <ClCompile Include="Server Files\Config.cpp" />
     <ClCompile Include="Server Files\Crc.cpp" />
     <ClCompile Include="Server Files\FileOperations.cpp" />
     <ClCompile Include="Server Files\Protocols.cpp" />

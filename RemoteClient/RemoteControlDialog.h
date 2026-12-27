@@ -45,8 +45,6 @@ private:
 
 public:
 
-	
-
 	class CRemoteControlController : public CControllerBase
 	{
 	public:
@@ -70,7 +68,7 @@ public:
 				buffer.pop_back();
 			}
 		}
-		virtual bool InitNetworkThread() override { return CControllerBase::InitNetworkThread(dlg); }
+		bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
 		FrameInfo PopupFrame() 
 		{ 
 			FrameInfo info = {};

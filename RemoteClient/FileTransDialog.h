@@ -49,6 +49,7 @@ public:
 	afx_msg void OnFilePaste();
 	class CFileOperationController : public CControllerBase
 	{
+		
 		CString newPath;
 		CString curPath;
 		CFileTransDialog& dlg;
@@ -71,7 +72,7 @@ public:
 		void BeginUpdateFileList(CString newPath, bool isListDir);
 		void EndUpdateFileList(Message* pMsg);
 		bool IsUpdating() { return updating; }
-		virtual bool InitNetworkThread() override { return CControllerBase::InitNetworkThread(dlg); }
+		bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
 
 		virtual LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam) override;
 		virtual LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam) override;

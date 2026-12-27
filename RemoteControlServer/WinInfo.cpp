@@ -11,7 +11,7 @@ void GetWinKernelInfo(uint32_t* major, uint32_t* minor, flags_t* arch)
 		*major = LOBYTE(LOWORD(kernelVer));
 	if (minor != NULL)
 		*minor = HIBYTE(LOWORD(kernelVer));
-	if (*arch != NULL)
+	if (arch != NULL)
 	{
 		SYSTEM_INFO winArchInfo = {};
 		GetSystemInfo(&winArchInfo);

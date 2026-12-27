@@ -1,6 +1,7 @@
 #ifndef _FILE_NET_TRANS_OPERATION_PROGRESS_CALLBACK_H
 
 #include "Server Files/FileOperations.h"
+#include "Server Files/Utils.h"
 #include "NetworkThreadEntry.h"
 #include <afxwin.h>
 
@@ -41,11 +42,20 @@ public:
 		DefaultFileNetTransOperationCallback::DoneNotice(filename, startIndex, size, fileSize, isSend, isDirectory);
 
 		CString statusText;
-		
+
+#if defined(UNICODE) || defined(_UNICODE)
 		if (isDirectory)
 			statusText.Format(_T("Directory %s %s"), filename, isSend ? _T("sent") : _T("received"));
 		else
 			statusText.Format(_T("File %s. size = %llu %llu/%llu bytes %s"), filename, size, startIndex, fileSize, isSend ? _T("sent") : _T("received"));
+#else
+		if (isDirectory)
+			statusText.Format(_T("Directory %s %s"), WideToMultiByte(filename).c_str(), isSend ? _T("sent") : _T("received"));
+		else
+			statusText.Format(_T("File %s. size = %llu %llu/%llu bytes %s"), WideToMultiByte(filename).c_str(), size, startIndex, fileSize, isSend ? _T("sent") : _T("received"));
+#endif
+		
+		
 
 		SendMessage(hWnd, WM_SHOW_PROGRESS, (WPARAM)&statusText, 0);
 
@@ -57,10 +67,17 @@ public:
 	
 		CString statusText;
 
+#if defined(UNICODE) || defined(_UNICODE)
 		if (isDirectory)
 			statusText.Format(_T("Directory %s %s failed"), filename, isSend ? _T("sent") : _T("received"));
 		else
 			statusText.Format(_T("File %s. size = %llu %llu/%llu bytes %s failed"), filename, size, startIndex, fileSize, isSend ? _T("sent") : _T("received"));
+#else
+		if (isDirectory)
+			statusText.Format(_T("Directory %s %s failed"), WideToMultiByte(filename).c_str(), isSend ? _T("sent") : _T("received"));
+		else
+			statusText.Format(_T("File %s. size = %llu %llu/%llu bytes %s failed"), WideToMultiByte(filename).c_str(), size, startIndex, fileSize, isSend ? _T("sent") : _T("received"));
+#endif
 
 		if (SendMessage(hWnd, WM_RETRY_PROGRESS, (WPARAM)&statusText, 0))
 			return CallFeedback::Continue;

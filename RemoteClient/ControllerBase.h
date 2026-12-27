@@ -1,7 +1,7 @@
 #ifndef _CONTROL_BASE_H
 #define _CONTROL_BASE_H
 
-#include <Windows.h>
+#include <afx.h>
 #include "NetworkThreadEntry.h"
 
 class CControllerBase
@@ -28,12 +28,16 @@ public:
 		return IsNetworkThreadInited();
 	}
 
-	virtual LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam) = 0;
-	virtual LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam) = 0;
-	virtual bool InitNetworkThread() = 0;
+	virtual LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam) { return 0; }
+	virtual LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam) { return 0; }
 
-	void MessageSend(Message* pMsg) { PostThreadMessage(GetThreadId(hNetworkThread), WM_SENDMSG, (WPARAM)pMsg, 0); }
-	void SocketInit(DWORD dwIpAddress,WORD wPort) { PostThreadMessage(GetThreadId(hNetworkThread), WM_INITSOCKET, dwIpAddress, wPort); }
+	static bool DecryptoMessage(Message* pMessage);
+	static bool EncryptoMessage(Message* pMessage);
+
+	static void MessageSend(HANDLE hThread, Message* pMsg);
+
+	void MessageSend(Message* pMsg);
+	void SocketInit(DWORD dwIpAddress, WORD wPort) { PostThreadMessage(GetThreadId(hNetworkThread), WM_INITSOCKET, dwIpAddress, wPort); }
 
 	bool IsNetworkThreadInited() { return hNetworkThread != INVALID_HANDLE_VALUE; }
 };

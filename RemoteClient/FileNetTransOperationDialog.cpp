@@ -14,7 +14,7 @@
 IMPLEMENT_DYNAMIC(CFileNetTransOperationDialog, CDialogEx)
 
 CFileNetTransOperationDialog::CFileNetTransOperationDialog(CWnd* pParent /*=nullptr*/)
-	: CDialogEx(IDD_PROGRESS_DIALOG, pParent), hNetworkThread(NULL), isSend(false), noticeWnd(NULL), canceled(false)
+	: CDialogEx(IDD_PROGRESS_DIALOG, pParent), hNetworkThread(NULL), isSend(false), noticeWnd(NULL), canceled(false), finished(false)
 {}
 
 CFileNetTransOperationDialog::~CFileNetTransOperationDialog()
@@ -96,7 +96,7 @@ BOOL CFileNetTransOperationDialog::OnInitDialog()
 		RECT statusRect;
 		status.GetClientRect(&statusRect);
 		//字体初始化
-		if (!font.CreateFontW(16
+		if (!font.CreateFont(16
 			, 0, 0, 0, 0, 0, 0, 0, GB2312_CHARSET, 0, 0, 0, 0, _T("宋体")))
 			break;
 		status.SetFont(&font);
@@ -142,14 +142,6 @@ LRESULT CFileNetTransOperationDialog::OnThreadReady(WPARAM wParam, LPARAM lParam
 	}
 	case THREAD_READY_SOCKET_READY:
 	{
-		std::wstring* pRemotePath = CREATE_EMPTY_PATH();
-		std::wstring* pLocalPath = CREATE_EMPTY_PATH();
-
-		*pRemotePath = remotePathRoot;
-		*pLocalPath = pathRoot;
-
-		PostThreadMessage(GetThreadId(hNetworkThread), isSend ? WM_SENDFILES : WM_RECVFILES, (WPARAM)pRemotePath, (LPARAM)pLocalPath);
-
 		break;
 	}
 	case THREAD_READY_SOCKET_FAILED:
@@ -176,6 +168,24 @@ LRESULT CFileNetTransOperationDialog::OnMessageRecv(WPARAM wParam, LPARAM lParam
 	Message* msg = (Message*)wParam;
 	if (msg != NULL)
 	{
+		if (!CControllerBase::DecryptoMessage(msg))
+		{
+			MessageBox(_T("Network package decrypto error!"), _T("Error:"), MB_OK);
+			EndDialog(0);
+			return 0;
+		}
+
+		if (msg->getTypeId() == Message::MessageTypeIds::MT_WinKernelInfoType)
+		{
+			std::wstring* pRemotePath = CREATE_EMPTY_PATH();
+			std::wstring* pLocalPath = CREATE_EMPTY_PATH();
+
+			*pRemotePath = remotePathRoot;
+			*pLocalPath = pathRoot;
+
+			PostThreadMessage(GetThreadId(hNetworkThread), isSend ? WM_SENDFILES : WM_RECVFILES, (WPARAM)pRemotePath, (LPARAM)pLocalPath);
+		}
+
 		DESTROY_MESSAGE(msg);
 	}
 

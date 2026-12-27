@@ -93,6 +93,12 @@
     <ClInclude Include="FileNetTransOperationProgressCallback.h">
       <Filter>头文件</Filter>
     </ClInclude>
+    <ClInclude Include="Server Files\Config.h">
+      <Filter>头文件\Server Files</Filter>
+    </ClInclude>
+    <ClInclude Include="PasswordDialog.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="RemoteClient.cpp">
@@ -144,6 +150,15 @@
       <Filter>源文件</Filter>
     </ClCompile>
     <ClCompile Include="FileNetTransOperationThread.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="Server Files\Config.cpp">
+      <Filter>源文件\Server Files</Filter>
+    </ClCompile>
+    <ClCompile Include="PasswordDialog.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
+    <ClCompile Include="ControllerBase.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
   </ItemGroup>

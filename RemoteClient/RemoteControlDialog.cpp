@@ -75,10 +75,6 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnThreadReady(WPARAM wPa
 	}
 	case THREAD_READY_SOCKET_READY:
 	{
-		//开始请求远程桌面数据包更新
-		Message* pMessage = CREATE_EMPTY_MESSAGE();
-		pMessage->setTypeIdAndEmptyContent(Message::MessageTypeIds::MT_RemoteControlRequest);
-		MessageSend(pMessage);
 		break;
 	}
 	case THREAD_READY_SOCKET_FAILED:
@@ -103,6 +99,13 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 	Message* pMessage = (Message*)wParam;
 	if (pMessage != NULL)
 	{
+		if (!CControllerBase::DecryptoMessage(pMessage))
+		{
+			dlg.MessageBox(_T("Network package decrypto error!"), _T("Error:"), MB_OK);
+			dlg.EndDialog(0);
+			return 0;
+		}
+
 		if (pMessage->getTypeId() == Message::MessageTypeIds::MT_ImageType)
 		{
 			FrameInfo frameInfo = {};
@@ -157,6 +160,13 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 					frameInfo.pSurface->Release();
 			}
 
+		}
+		else if (pMessage->getTypeId() == Message::MessageTypeIds::MT_WinKernelInfoType)
+		{
+			//开始请求远程桌面数据包更新
+			Message* pMessage = CREATE_EMPTY_MESSAGE();
+			pMessage->setTypeIdAndEmptyContent(Message::MessageTypeIds::MT_RemoteControlRequest);
+			MessageSend(pMessage);
 		}
 		DESTROY_MESSAGE(pMessage);
 	}

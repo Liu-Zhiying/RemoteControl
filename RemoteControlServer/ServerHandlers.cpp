@@ -788,7 +788,7 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 					QueryPerformanceCounter(&end);
 
-					dbgprintf("Image restore time used %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
+					printf("Image restore time used %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
 
 					if (!WriteAMessage(writer, msg, pInfo->clientSock))
 						break;

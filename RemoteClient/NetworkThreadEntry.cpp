@@ -233,6 +233,8 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 			}
 			}
 		}
+
+		Sleep(0);
 	}
 
 	if (clientSock != INVALID_SOCKET)

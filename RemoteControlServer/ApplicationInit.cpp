@@ -25,6 +25,7 @@ Application::Application()
 		return;
 	}
 
+	/*
 	//阻止32位程序运行在64系统上
 	//因为数据定义不同
 	BOOL isWow64Process;
@@ -36,6 +37,7 @@ Application::Application()
 			L"becase data struct defination is diffierent!", L"Error:", MB_OK);
 		return;
 	}
+	*/
 
 	//检查是否能远控（是否可以截取屏幕）
 	if (!ScreenCapture::getInstance().init())

@@ -5,6 +5,7 @@
 #include <d3d9.h>
 #include <list>
 
+class H264Decoder;   // 定义在 H264Decoder.h，仅在 .cpp 中 include
 
 // CRemoteControlDialog 对话框
 
@@ -16,7 +17,7 @@ public:
 	CRemoteControlDialog(CWnd* pParent = nullptr);   // 标准构造函数
 	virtual ~CRemoteControlDialog();
 
-// 对话框数据
+	// 对话框数据
 #ifdef AFX_DESIGN_TIME
 	enum { IDD = IDD_REMOTECTRL_DIALOG };
 #endif
@@ -30,7 +31,8 @@ protected:
 private:
 	IDirect3D9* pD3d9Obj;
 	IDirect3DDevice9* pDevice;
-	
+	H264Decoder* pH264Decoder;
+
 	bool lButtonSetLast;
 	bool rButtonSetLast;
 	bool mButtonSetLast;
@@ -59,8 +61,8 @@ public:
 			IDirect3DSurface9* pSurface;
 		};
 		void InsertNewFrame(FrameInfo& info)
-		{ 
-			buffer.push_back(info); 
+		{
+			buffer.push_back(info);
 			if (buffer.size() > 20)
 			{
 				FrameInfo frameInfo = buffer.back();
@@ -69,8 +71,8 @@ public:
 			}
 		}
 		bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
-		FrameInfo PopupFrame() 
-		{ 
+		FrameInfo PopupFrame()
+		{
 			FrameInfo info = {};
 			info.pSurface = NULL;
 			if (buffer.size())
@@ -78,13 +80,13 @@ public:
 				info = buffer.front();
 				buffer.pop_front();
 			}
-			return info; 
+			return info;
 		}
 		void ClearTimeoutFrame()
 		{
 			auto case_func = [](FrameInfo& info) {
 				return info.ms > 200;
-			};
+				};
 
 			for (FrameInfo& info : buffer)
 			{
@@ -123,6 +125,7 @@ public:
 		std::list<FrameInfo> buffer;
 		CRemoteControlDialog& dlg;
 	} remoteControlController;
+
 	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
 	afx_msg void OnMButtonDown(UINT nFlags, CPoint point);

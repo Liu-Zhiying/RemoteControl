@@ -76,13 +76,13 @@ BOOL CRemoteClientApp::InitInstance()
 	SetRegistryKey(_T("LzyRemoteControl"));
 
 	//调试模式开启控制台，TRACE只能打印char不能打印wcahr_t
-#ifdef _DEBUG
+//#ifdef _DEBUG
 	#pragma warning(disable : 4996)
 	AllocConsole();
 	freopen("CON", "w", stdout);
 	freopen("CON", "w", stderr);
 	freopen("CON", "r", stdin);
-#endif // _DEBUG
+//#endif // _DEBUG
 
 	WSADATA wsaData = {};
 	if (WSAStartup(MAKEWORD(2, 2), &wsaData))

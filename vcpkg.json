@@ -1,0 +1,16 @@
+{
+  "name": "remotecontrol",
+  "version-string": "1.0.0",
+  "builtin-baseline": "42b4d1e6837c17c1208345c539dc3589fa184084",
+  "dependencies": [
+    "cryptopp",
+    "libjpeg-turbo",
+    "ffmpeg"
+  ],
+  "overrides": [
+    {
+      "name": "nv-codec-headers",
+      "version": "13.0.19.0"
+    }
+  ]
+}

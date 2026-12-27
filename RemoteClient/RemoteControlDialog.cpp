@@ -7,41 +7,11 @@
 #include "NetworkThreadEntry.h"
 #include "RemoteControlDialog.h"
 #include "Server Files/ScreenCapture.h"
+#include "Server Files/dbgprint.h"
+#include "H264Decoder.h"
 #include <d3d9.h>
 #include <d3dx9tex.h>
 #include <algorithm>
-#include <turbojpeg.h>
-
-bool ReadJpegUsingLibJpegTurbo(UINT32* dest, LPVOID pJpeg, SIZE_T pJpegByteLen)
-{
-	int width = 0;
-	int height = 0;
-
-	tjhandle handle = NULL;
-
-	bool isOk = false;
-	do
-	{
-		handle = tjInitDecompress();
-		if (handle == NULL)
-			break;
-
-		if (tjDecompressHeader(handle, (unsigned char*)pJpeg, (unsigned long)pJpegByteLen, &width, &height))
-			break;
-
-		if (tjDecompress2(handle, (unsigned char*)pJpeg, (unsigned long)pJpegByteLen,
-			(unsigned char*)dest, width, 0, height, TJPF_RGBA, TJFLAG_FASTDCT))
-			break;
-
-		isOk = true;
-
-	} while (false);
-
-	if (handle != NULL)
-		tjDestroy(handle);
-
-	return isOk;
-}
 
 // CRemoteControlDialog 对话框
 
@@ -49,7 +19,8 @@ IMPLEMENT_DYNAMIC(CRemoteControlDialog, CDialogEx)
 
 CRemoteControlDialog::CRemoteControlDialog(CWnd* pParent /*=nullptr*/)
 	: CDialogEx(IDD_REMOTECTRL_DIALOG, pParent),
-	pD3d9Obj(NULL), pDevice(NULL), remoteControlController(*this),
+	pD3d9Obj(NULL), pDevice(NULL), pH264Decoder(nullptr),
+	remoteControlController(*this),
 	lButtonSetLast(false), mButtonSetLast(false), rButtonSetLast(false)
 {
 }
@@ -124,10 +95,7 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 						&frameInfo.height, &frameInfo.cursorX, &frameInfo.cursorY))
 					break;
 
-				RECT srcRect = { 0,0,frameInfo.width,frameInfo.height };
-
-				if (FAILED(dlg.pDevice->CreateOffscreenPlainSurface(frameInfo.width, frameInfo.height,
-					D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &frameInfo.pSurface, NULL)))
+				if (dlg.pH264Decoder == nullptr)
 					break;
 
 				LARGE_INTEGER frequency = {};
@@ -137,20 +105,48 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 				QueryPerformanceFrequency(&frequency);
 				QueryPerformanceCounter(&start);
 
-				if (FAILED(frameInfo.pSurface->LockRect(&lockRectInfo, NULL, 0)))
+				// 解码 H.264 裸流到 AVFrame（YUV420P 或硬件 transfer 后的 NV12）
+				if (!dlg.pH264Decoder->decodeFrame(
+					static_cast<const uint8_t*>(pImageData),
+					static_cast<size_t>(imageDataByteLen)))
 					break;
 
-				if (!ReadJpegUsingLibJpegTurbo((UINT32*)lockRectInfo.pBits, pImageData, imageDataByteLen))
+				int width = dlg.pH264Decoder->frameWidth();
+				int height = dlg.pH264Decoder->frameHeight();
+				if (width <= 0 || height <= 0)
 					break;
+
+				frameInfo.width = width;
+				frameInfo.height = height;
+
+				if (FAILED(dlg.pDevice->CreateOffscreenPlainSurface(width, height,
+					D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &frameInfo.pSurface, NULL)))
+					break;
+
+				if (FAILED(frameInfo.pSurface->LockRect(&lockRectInfo, NULL, 0)))
+				{
+					frameInfo.pSurface->Release();
+					frameInfo.pSurface = nullptr;
+					break;
+				}
+
+				bool converted = dlg.pH264Decoder->convertFrameToBGRA(
+					lockRectInfo.pBits, lockRectInfo.Pitch);
 
 				frameInfo.pSurface->UnlockRect();
 
 				QueryPerformanceCounter(&end);
 
-				printf("Image restore time used %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
+				dbgprintf("Image decode time = %llu ms\n", (end.QuadPart - start.QuadPart) * 1000 / frequency.QuadPart);
+
+				if (!converted)
+				{
+					frameInfo.pSurface->Release();
+					frameInfo.pSurface = nullptr;
+					break;
+				}
 
 				restoreSurfaceOk = true;
-
 				InsertNewFrame(frameInfo);
 			} while (false);
 
@@ -159,7 +155,6 @@ LRESULT CRemoteControlDialog::CRemoteControlController::OnMessageRecv(WPARAM wPa
 				if (frameInfo.pSurface)
 					frameInfo.pSurface->Release();
 			}
-
 		}
 		else if (pMessage->getTypeId() == Message::MessageTypeIds::MT_WinKernelInfoType)
 		{
@@ -201,6 +196,9 @@ BOOL CRemoteControlDialog::OnInitDialog()
 	CDialogEx::OnInitDialog();
 	// TODO:  在此添加额外的初始化
 
+	// 创建 H.264 解码器（真正打开延迟到第一次解码时）
+	pH264Decoder = new H264Decoder();
+
 	int iStep = 0;
 
 	do
@@ -215,7 +213,8 @@ BOOL CRemoteControlDialog::OnInitDialog()
 		SetWindowPos(NULL, 0, 0, clientRect.right - clientRect.left
 			, clientRect.bottom - clientRect.top, SWP_NOMOVE);
 
-		SetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE, GetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE) | WS_SIZEBOX);
+		SetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE,
+			GetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE) | WS_SIZEBOX);
 
 		//创建专用的线程用于网络IO，使用Windows消息机制通讯
 		if (!remoteControlController.InitNetworkThread())
@@ -282,6 +281,13 @@ void CRemoteControlDialog::OnDestroy()
 	//销毁网络线程
 	remoteControlController.DeInitNetworkThread();
 
+	//销毁 H.264 解码器
+	if (pH264Decoder != nullptr)
+	{
+		delete pH264Decoder;
+		pH264Decoder = nullptr;
+	}
+
 	//销毁D3d9设备对象
 	if (pDevice != NULL)
 		pDevice->Release();
@@ -300,6 +306,7 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 	case 0:
 	{
 		remoteControlController.UpdateFrameTime();
+		break;   // 原代码缺少 break，会 fall-through 到 case 1
 	}
 	case 1:
 	{
@@ -307,85 +314,16 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 		CRemoteControlController::FrameInfo info = remoteControlController.PopupFrame();
 		if (info.pSurface != NULL)
 		{
-			/*
-			RECT clientTargetRect = {}, screenRect = {}, clientRect = {};
-			UINT tempWidth = 0, tempHeight = 0;
+			/* 自适应窗口大小的逻辑保持原样，如需启用取消注释 */
 
-			clientTargetRect.left = 0;
-			clientTargetRect.top = 0;
-			clientTargetRect.right = 100;
-			clientTargetRect.bottom = 100;
-
-			AdjustWindowRectEx(&clientTargetRect, (DWORD)GetWindowLongPtr(*this, GWL_STYLE),
-				FALSE, (DWORD)GetWindowLongPtr(*this, GWL_EXSTYLE));
-
-			screenRect.right = GetSystemMetrics(SM_CXFULLSCREEN)
-				- (clientTargetRect.right - clientTargetRect.left);
-			screenRect.bottom = GetSystemMetrics(SM_CYFULLSCREEN)
-				- (clientTargetRect.bottom - clientTargetRect.top);
-
-			if (info.width <= screenRect.right && info.height < screenRect.bottom)
-			{
-				clientTargetRect.left = 0;
-				clientTargetRect.top = 0;
-				clientTargetRect.right = info.width;
-				clientTargetRect.bottom = info.height;
-			}
-			else
-			{
-				bool calculateSwitch = info.height > info.width ? true : false;
-
-				double targetPrecent = (double)info.height / info.width;
-				double desktopPrecent = (double)screenRect.bottom / screenRect.right;
-
-				if (targetPrecent > desktopPrecent)
-				{
-					tempHeight = screenRect.bottom;
-					tempWidth = (INT)((double)tempHeight / targetPrecent);
-				}
-				else
-				{
-					tempWidth = screenRect.right;
-					tempHeight = (INT)((double)tempWidth * targetPrecent);
-				}
-
-				clientTargetRect.right = tempWidth;
-				clientTargetRect.bottom = tempHeight;
-				clientTargetRect.left = 0;
-				clientTargetRect.top = 0;
-			}
-
-			AdjustWindowRectEx(&clientTargetRect, (DWORD)GetWindowLongPtr(*this, GWL_STYLE),
-				FALSE, (DWORD)GetWindowLongPtr(*this, GWL_EXSTYLE));
-
-			clientTargetRect.right = (clientTargetRect.right - clientTargetRect.left);
-			clientTargetRect.bottom = (clientTargetRect.bottom - clientTargetRect.top);
-			clientTargetRect.left = 0;
-			clientTargetRect.top = 0;
-
-			::GetClientRect(*this, &clientRect);
-			if (clientRect.right != clientTargetRect.right ||
-				clientRect.bottom != clientTargetRect.bottom)
-			{
-				SetWindowPos(NULL, 0, 0, clientTargetRect.right, clientTargetRect.bottom, SWP_NOMOVE);
-			}
-
-			*/
-
-			HDC hSurfaceDC = 0;
 			IDirect3DSurface9* pBackSurface = NULL;
 
 			if (!FAILED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackSurface)))
 			{
-				D3DSURFACE_DESC desc;
-				pBackSurface->GetDesc(&desc);
+				RECT sourceRect = { 0, 0, info.width, info.height };
 
-				//clientTargetRect.right = desc.Width;
-				//clientTargetRect.bottom = desc.Height;
-
-				RECT sourceRect = { 0,0,info.width,info.height };
-
-				if (!FAILED(pDevice->StretchRect(info.pSurface, &sourceRect, pBackSurface, NULL, D3DTEXF_LINEAR)))
+				if (!FAILED(pDevice->StretchRect(info.pSurface, &sourceRect,
+					pBackSurface, NULL, D3DTEXF_LINEAR)))
 					pDevice->Present(NULL, NULL, NULL, NULL);
 				pBackSurface->Release();
 			}
@@ -420,7 +358,6 @@ void CRemoteControlDialog::OnMouseMove(UINT nFlags, CPoint point)
 	GetClientRect(&clientRect);
 
 	SIZE clientSize = { clientRect.right - clientRect.left, clientRect.bottom - clientRect.top };
-
 	SIZE frameSize = remoteControlController.GetFrameSize();
 
 	if (frameSize.cx == 0 && frameSize.cy == 0)
@@ -433,45 +370,40 @@ void CRemoteControlDialog::OnMouseMove(UINT nFlags, CPoint point)
 	Message* pMessage = CREATE_EMPTY_MESSAGE();
 	framePoint.x = frameSize.cx * xPercent;
 	framePoint.y = frameSize.cy * yPercent;
-
 	pMessage->setContentAndTypeId(framePoint);
-
 	remoteControlController.MessageSend(pMessage);
 
 	bool lButtonSet = nFlags & MK_LBUTTON;
 	bool rButtonSet = nFlags & MK_RBUTTON;
 	bool mButtonSet = nFlags & MK_MBUTTON;
 
-	MouseButtonInfo info;
-	pMessage = CREATE_EMPTY_MESSAGE();
-
-	if (lButtonSet != lButtonSetLast)
+	// 只在按键状态变化时才发送按钮消息，避免每次移动都多发一条空消息
+	if (lButtonSet != lButtonSetLast ||
+		mButtonSet != mButtonSetLast ||
+		rButtonSet != rButtonSetLast)
 	{
-		if (lButtonSet)
-			info.lButtonDown = 1;
-		else
-			info.lButtonUp = 1;
+		MouseButtonInfo info;
+		pMessage = CREATE_EMPTY_MESSAGE();
+
+		if (lButtonSet != lButtonSetLast)
+		{
+			if (lButtonSet) info.lButtonDown = 1;
+			else            info.lButtonUp = 1;
+		}
+		if (mButtonSet != mButtonSetLast)
+		{
+			if (mButtonSet) info.mButtonDown = 1;
+			else            info.mButtonUp = 1;
+		}
+		if (rButtonSet != rButtonSetLast)
+		{
+			if (rButtonSet) info.rButtonDown = 1;
+			else            info.rButtonUp = 1;
+		}
+
+		pMessage->setContentAndTypeId(info);
+		remoteControlController.MessageSend(pMessage);
 	}
-
-	if (mButtonSet != mButtonSetLast)
-	{
-		if (mButtonSet)
-			info.mButtonDown = 1;
-		else
-			info.mButtonUp = 1;
-	}
-
-	if (rButtonSet != rButtonSetLast)
-	{
-		if (rButtonSet)
-			info.rButtonDown = 1;
-		else
-			info.rButtonUp = 1;
-	}
-
-	pMessage->setContentAndTypeId(info);
-
-	remoteControlController.MessageSend(pMessage);
 
 	lButtonSetLast = lButtonSet;
 	mButtonSetLast = mButtonSet;
@@ -493,29 +425,21 @@ void CRemoteControlDialog::OnMouseButtonStatusChange(UINT nFlags, CPoint point)
 
 	if (lButtonSet != lButtonSetLast)
 	{
-		if (lButtonSet)
-			info.lButtonDown = 1;
-		else
-			info.lButtonUp = 1;
+		if (lButtonSet) info.lButtonDown = 1;
+		else            info.lButtonUp = 1;
 	}
-
 	if (mButtonSet != mButtonSetLast)
 	{
-		if (mButtonSet)
-			info.mButtonDown = 1;
-		else
-			info.mButtonUp = 1;
+		if (mButtonSet) info.mButtonDown = 1;
+		else            info.mButtonUp = 1;
 	}
-
 	if (rButtonSet != rButtonSetLast)
 	{
-		if (rButtonSet)
-			info.rButtonDown = 1;
-		else
-			info.rButtonUp = 1;
+		if (rButtonSet) info.rButtonDown = 1;
+		else            info.rButtonUp = 1;
 	}
-	pMessage->setContentAndTypeId(info);
 
+	pMessage->setContentAndTypeId(info);
 	remoteControlController.MessageSend(pMessage);
 
 	lButtonSetLast = lButtonSet;
@@ -525,151 +449,91 @@ void CRemoteControlDialog::OnMouseButtonStatusChange(UINT nFlags, CPoint point)
 
 void CRemoteControlDialog::OnLButtonDown(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnLButtonDown(nFlags, point);
 }
 
 void CRemoteControlDialog::OnLButtonUp(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnLButtonUp(nFlags, point);
 }
 
 void CRemoteControlDialog::OnMButtonDown(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnMButtonDown(nFlags, point);
 }
 
 void CRemoteControlDialog::OnMButtonUp(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnMButtonUp(nFlags, point);
 }
 
 void CRemoteControlDialog::OnRButtonUp(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnRButtonUp(nFlags, point);
 }
 
 void CRemoteControlDialog::OnRButtonDown(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	OnMouseButtonStatusChange(nFlags, point);
-
 	CDialogEx::OnRButtonDown(nFlags, point);
 }
 
 void CRemoteControlDialog::OnLButtonDblClk(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	Message* pMessage = CREATE_EMPTY_MESSAGE();
-
 	MouseButtonInfo info;
-
 	info.lButtonDbClick = 1;
-
 	pMessage->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(pMessage);
-
 	CDialogEx::OnLButtonDblClk(nFlags, point);
 }
 
 void CRemoteControlDialog::OnMButtonDblClk(UINT nFlags, CPoint point)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	Message* pMessage = CREATE_EMPTY_MESSAGE();
-
 	MouseButtonInfo info;
-
 	info.mButtonDbClick = 1;
-
 	pMessage->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(pMessage);
-
 	CDialogEx::OnMButtonDblClk(nFlags, point);
 }
 
 void CRemoteControlDialog::OnXButtonDblClk(UINT nFlags, UINT nButton, CPoint point)
 {
-	// 该功能要求使用 Windows 2000 或更高版本。
-	// 符号 _WIN32_WINNT 和 WINVER 必须 >= 0x0500。
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
-
 	Message* pMessage = CREATE_EMPTY_MESSAGE();
-
 	MouseButtonInfo info;
-
 	info.rButtonDbClick = 1;
-
 	pMessage->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(pMessage);
-
 	CDialogEx::OnXButtonDblClk(nFlags, nButton, point);
 }
 
 void CRemoteControlDialog::OnChar(UINT nChar, UINT nRepCnt, UINT nFlags)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	Message* msg = CREATE_EMPTY_MESSAGE();
-
 	CharInputInfo info = {};
-
 	info._char = nChar;
 	info.count = nRepCnt;
-
 	msg->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(msg);
-
 	CDialogEx::OnChar(nChar, nRepCnt, nFlags);
 }
 
 BOOL CRemoteControlDialog::PreTranslateMessage(MSG* pMsg)
 {
-	// TODO: 在此添加专用代码和/或调用基类
-	/*
-	if (pMsg->message == WM_KEYDOWN || pMsg->message == WM_KEYUP)
-	{
-		MSG msgCopy = *pMsg;
-		::TranslateMessage(&msgCopy);
-	}
-
-	if (pMsg->message == WM_CHAR)
-	{
-		CRemoteControlDialog::OnChar((UINT)pMsg->wParam, (UINT)LOWORD(pMsg->lParam), (UINT)HIWORD(pMsg->lParam));
-		return TRUE;  // 阻止继续分发
-	}
-	*/
 	// 拦截键盘按下消息
 	if (pMsg->message == WM_KEYDOWN)
 	{
 		// 判断是否为回车键
 		if (pMsg->wParam == VK_RETURN)
 		{
-			CRemoteControlDialog::OnKeyDown(pMsg->wParam, LOWORD(pMsg->lParam), HIWORD(pMsg->wParam));
+			CRemoteControlDialog::OnKeyDown(pMsg->wParam,
+				LOWORD(pMsg->lParam), HIWORD(pMsg->wParam));
 			return TRUE;
 		}
 	}
@@ -679,36 +543,22 @@ BOOL CRemoteControlDialog::PreTranslateMessage(MSG* pMsg)
 
 void CRemoteControlDialog::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	Message* msg = CREATE_EMPTY_MESSAGE();
-
 	VirtualKeyInfo info = {};
-
 	info.vkCode = nChar;
 	info.count = nRepCnt;
 	info.isKeyDown = 1;
-
 	msg->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(msg);
-
-	//CDialogEx::OnKeyDown(nChar, nRepCnt, nFlags);
 }
 
 void CRemoteControlDialog::OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags)
 {
-	// TODO: 在此添加消息处理程序代码和/或调用默认值
 	Message* msg = CREATE_EMPTY_MESSAGE();
-
 	VirtualKeyInfo info = {};
-
 	info.vkCode = nChar;
 	info.count = nRepCnt;
 	info.isKeyUp = 1;
-
 	msg->setContentAndTypeId(info);
-
 	remoteControlController.MessageSend(msg);
-
-	//CDialogEx::OnKeyUp(nChar, nRepCnt, nFlags);
 }

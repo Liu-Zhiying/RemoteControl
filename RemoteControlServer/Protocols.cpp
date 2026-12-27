@@ -9,13 +9,16 @@
 #include <cryptopp/secblock.h>
 
 static CryptoPP::SecByteBlock MakeAesKey(const std::wstring& wstr) {
-	static_assert(sizeof(wchar_t) == 2, "假设 wchar_t 为 2 字节(Windows)");
+	static_assert(sizeof(wchar_t) == 2, "Windows wchar_t is 2 bytes");
 	constexpr size_t KEY_LEN = 32;
+
 	CryptoPP::SecByteBlock key(KEY_LEN);
-	key.Assign(0, KEY_LEN);
+	std::memset(key.data(), 0, KEY_LEN); // 必须把所有32字节清零，消除Release未初始化垃圾
 
 	size_t byteLen = (((wstr.size() * sizeof(wchar_t)) < (KEY_LEN)) ? (wstr.size() * sizeof(wchar_t)) : (KEY_LEN));
-	std::memcpy(key.data(), wstr.data(), byteLen);
+	if (byteLen > 0) {
+		std::memcpy(key.data(), wstr.data(), byteLen);
+	}
 	return key;
 }
 
@@ -503,7 +506,7 @@ bool EncryptoedData::encryptoMessage(Message& message, const std::wstring& key)
 		rawData.insert(rawData.end(),
 			reinterpret_cast<const uint8_t*>(cipher.data()),
 			reinterpret_cast<const uint8_t*>(cipher.data()) + cipher.size());
-		
+
 		return true;
 	}
 	catch (...) {

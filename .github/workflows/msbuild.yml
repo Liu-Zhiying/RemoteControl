@@ -1,0 +1,85 @@
+name: MSBuild
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+
+env:
+  SOLUTION_FILE_PATH: .
+  BUILD_CONFIGURATION: Release
+  PLATFORM: x64
+  VCPKG_TRIPLET: x64-windows
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Add MSBuild to PATH
+      uses: microsoft/setup-msbuild@v2
+
+    - name: Setup NuGet
+      uses: nuget/setup-nuget@v2
+
+    - name: Restore NuGet packages
+      run: nuget restore ${{env.SOLUTION_FILE_PATH}}
+
+    # --- vcpkg ---
+    - name: Setup vcpkg
+      shell: pwsh
+      run: |
+        git clone https://github.com/microsoft/vcpkg.git
+        .\vcpkg\bootstrap-vcpkg.bat
+        .\vcpkg\vcpkg.exe integrate install
+
+    - name: Install vcpkg dependencies
+      shell: pwsh
+      run: |
+        .\vcpkg\vcpkg.exe install cryptopp:${{env.VCPKG_TRIPLET}} libjpeg-turbo:${{env.VCPKG_TRIPLET}}
+
+    # --- DirectX SDK (June 2010) ---
+    - name: Install DirectX SDK (June 2010)
+      shell: pwsh
+      run: |
+        $url = "https://download.microsoft.com/download/1/1/0/110b5e51-3e00-44c8-a9b5-24b2a37e44c9/DXSDK_Jun10.exe"
+        $exe = "$env:RUNNER_TEMP\DXSDK_Jun10.exe"
+        Invoke-WebRequest -Uri $url -OutFile $exe
+
+        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+        if (!(Test-Path $sevenZip)) { $sevenZip = "C:\Program Files (x86)\7-Zip\7z.exe" }
+
+        $stage = "$env:RUNNER_TEMP\dxsdk_stage"
+        $final = "$env:RUNNER_TEMP\dxsdk"
+        New-Item -ItemType Directory -Force -Path $stage, $final | Out-Null
+
+        & $sevenZip x $exe "-o$stage" -y | Out-Null
+        Get-ChildItem $stage -Filter *.cab | ForEach-Object {
+          & $sevenZip x $_.FullName "-o$final" -y | Out-Null
+        }
+
+        $inc = Get-ChildItem $final -Recurse -Directory -Filter "Include" | Select-Object -First 1
+        $lib = Get-ChildItem $final -Recurse -Directory -Filter "Lib" | Select-Object -First 1
+        if (-not $inc -or -not $lib) { throw "DirectX SDK Include/Lib not found" }
+
+        echo "DXSDK_DIR=$final\" >> $env:GITHUB_ENV
+        echo "DXSDK_INCLUDE=$($inc.FullName)" >> $env:GITHUB_ENV
+        echo "DXSDK_LIB=$($lib.FullName)" >> $env:GITHUB_ENV
+
+    - name: Build
+      shell: pwsh
+      run: |
+        $libArch = if ("${{env.PLATFORM}}" -eq "x64") { "x64" } else { "x86" }
+        $env:INCLUDE = "$env:DXSDK_INCLUDE;$env:INCLUDE"
+        $env:LIB = "$env:DXSDK_LIB\$libArch;$env:LIB"
+        msbuild /m `
+          /p:Configuration=${{env.BUILD_CONFIGURATION}} `
+          /p:Platform=${{env.PLATFORM}} `
+          /p:UseVcpkg=true `
+          ${{env.SOLUTION_FILE_PATH}}

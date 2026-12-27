@@ -3,17 +3,21 @@ name: MSBuild
 on:
   push:
     branches: [ "master" ]
+    tags:
+      - 'v*'
   pull_request:
     branches: [ "master" ]
 
 env:
   SOLUTION_FILE_PATH: .
   BUILD_CONFIGURATION: Release
+  # 根据项目实际平台修改：Win32 或 x64
   PLATFORM: x64
+  # 与 PLATFORM 对应：x64-windows 或 x86-windows
   VCPKG_TRIPLET: x64-windows
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -31,7 +35,7 @@ jobs:
     - name: Restore NuGet packages
       run: nuget restore ${{env.SOLUTION_FILE_PATH}}
 
-    # --- vcpkg ---
+    # ---------- vcpkg ----------
     - name: Setup vcpkg
       shell: pwsh
       run: |
@@ -42,44 +46,72 @@ jobs:
     - name: Install vcpkg dependencies
       shell: pwsh
       run: |
-        .\vcpkg\vcpkg.exe install cryptopp:${{env.VCPKG_TRIPLET}} libjpeg-turbo:${{env.VCPKG_TRIPLET}}
+        .\vcpkg\vcpkg.exe install `
+          cryptopp:${{env.VCPKG_TRIPLET}} `
+          libjpeg-turbo:${{env.VCPKG_TRIPLET}}
 
-    # --- DirectX SDK (June 2010) ---
-    - name: Install DirectX SDK (June 2010)
-      shell: pwsh
-      run: |
-        $url = "https://download.microsoft.com/download/1/1/0/110b5e51-3e00-44c8-a9b5-24b2a37e44c9/DXSDK_Jun10.exe"
-        $exe = "$env:RUNNER_TEMP\DXSDK_Jun10.exe"
-        Invoke-WebRequest -Uri $url -OutFile $exe
+    # ---------- DirectX SDK (由 Action 自动处理下载/缓存/路径) ----------
+    - name: Setup DirectX SDK (June 2010)
+      id: dxsdk
+      uses: tinysec/setup-dxsdk@v1
+      with:
+        arch: x64        # 与 PLATFORM 保持一致：x64 或 x86
+        # download-url: ""   # 可选：自定义备用下载链接列表，Action 内置微软链接作为兜底
+        # repair-s1023: true # 可选：安装失败时自动处理 S1023 冲突，默认即为 true
 
-        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-        if (!(Test-Path $sevenZip)) { $sevenZip = "C:\Program Files (x86)\7-Zip\7z.exe" }
-
-        $stage = "$env:RUNNER_TEMP\dxsdk_stage"
-        $final = "$env:RUNNER_TEMP\dxsdk"
-        New-Item -ItemType Directory -Force -Path $stage, $final | Out-Null
-
-        & $sevenZip x $exe "-o$stage" -y | Out-Null
-        Get-ChildItem $stage -Filter *.cab | ForEach-Object {
-          & $sevenZip x $_.FullName "-o$final" -y | Out-Null
-        }
-
-        $inc = Get-ChildItem $final -Recurse -Directory -Filter "Include" | Select-Object -First 1
-        $lib = Get-ChildItem $final -Recurse -Directory -Filter "Lib" | Select-Object -First 1
-        if (-not $inc -or -not $lib) { throw "DirectX SDK Include/Lib not found" }
-
-        echo "DXSDK_DIR=$final\" >> $env:GITHUB_ENV
-        echo "DXSDK_INCLUDE=$($inc.FullName)" >> $env:GITHUB_ENV
-        echo "DXSDK_LIB=$($lib.FullName)" >> $env:GITHUB_ENV
-
+    # ---------- Build ----------
     - name: Build
       shell: pwsh
+      env:
+        # 将 Action 解析出的 SDK 根目录暴露给 MSBuild 及项目文件
+        DXSDK_DIR: ${{ steps.dxsdk.outputs.root }}
       run: |
         $libArch = if ("${{env.PLATFORM}}" -eq "x64") { "x64" } else { "x86" }
-        $env:INCLUDE = "$env:DXSDK_INCLUDE;$env:INCLUDE"
-        $env:LIB = "$env:DXSDK_LIB\$libArch;$env:LIB"
+        $dxInc = "$env:DXSDK_DIR\Include"
+        $dxLib = "$env:DXSDK_DIR\Lib\$libArch"
+
+        if ($env:INCLUDE) { $env:INCLUDE = "$dxInc;$env:INCLUDE" } else { $env:INCLUDE = $dxInc }
+        if ($env:LIB)     { $env:LIB     = "$dxLib;$env:LIB" }     else { $env:LIB     = $dxLib }
+
         msbuild /m `
           /p:Configuration=${{env.BUILD_CONFIGURATION}} `
           /p:Platform=${{env.PLATFORM}} `
           /p:UseVcpkg=true `
+          /p:DXSDK_DIR="$env:DXSDK_DIR" `
           ${{env.SOLUTION_FILE_PATH}}
+
+    # ---------- 打包产物（仅 tag 触发） ----------
+    - name: Package artifacts
+      if: startsWith(github.ref, 'refs/tags/v')
+      shell: pwsh
+      run: |
+        $candidates = @(
+          "x64\${{env.BUILD_CONFIGURATION}}",
+          "\${{env.BUILD_CONFIGURATION}}",
+          "bin\${{env.BUILD_CONFIGURATION}}"
+        )
+        $found = $null
+        foreach ($c in $candidates) { if (Test-Path $c) { $found = $c; break } }
+        if (-not $found) { throw "找不到构建输出目录，请检查 Package artifacts 中的路径" }
+
+        New-Item -ItemType Directory -Force -Path dist | Out-Null
+        Get-ChildItem $found -Include *.exe, *.dll -Recurse -File | Copy-Item -Destination dist
+        Compress-Archive -Path dist\* -DestinationPath "app-${{env.PLATFORM}}-${{env.BUILD_CONFIGURATION}}.zip" -Force
+
+    - name: Upload build artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: app-${{env.PLATFORM}}-${{env.BUILD_CONFIGURATION}}
+        path: dist/
+        if-no-files-found: warn
+
+    # ---------- 创建 GitHub Release（仅 tag 触发） ----------
+    - name: Create GitHub Release
+      if: startsWith(github.ref, 'refs/tags/v')
+      uses: softprops/action-gh-release@v2
+      with:
+        files: |
+          app-${{env.PLATFORM}}-${{env.BUILD_CONFIGURATION}}.zip
+        generate_release_notes: true
+        draft: false
+        prerelease: false

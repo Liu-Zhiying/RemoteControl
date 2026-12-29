@@ -6,7 +6,7 @@
 #include <deque>
 #include <vector>
 
-class H264Decoder;   // 仅在 .cpp 中 include，在解码线程里创建
+class H264Decoder;
 
 class CRemoteControlDialog : public CDialogEx
 {
@@ -49,7 +49,7 @@ public:
 
         struct DecodeTask
         {
-            std::vector<uint8_t> h264Data;   // 网络收到的 H.264 裸流
+            std::vector<uint8_t> h264Data;
             int width;
             int height;
             int cursorX;
@@ -62,22 +62,19 @@ public:
             int height;
             int cursorX;
             int cursorY;
-            std::vector<uint8_t> bgra;       // width * height * 4，BGRA
-            UINT ms;                         // 用于超时淘汰
+            std::vector<uint8_t> bgra;
+            UINT ms;
         };
 
         bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
         DWORD GetUpdateIneterval() { return 10; }
 
-        // ---- 解码线程 ----
         bool StartDecodeThread();
         void StopDecodeThread();
 
-        // ---- 任务提交 / 结果获取 ----
         void EnqueueDecodeTask(DecodeTask&& task);
         bool PopupDecodedFrame(DecodedFrame& out);
 
-        // ---- 帧尺寸 / 队列时间 ----
         SIZE GetFrameSize();
         void UpdateFrameTime();
         void ClearTimeoutFrame();
@@ -93,17 +90,17 @@ public:
 
         // 解码线程
         HANDLE              hDecodeThread;
-        volatile LONG       decodeRunning;   // 0 = 停止，1 = 运行
+        HANDLE              hDecodeEvent;      // auto-reset event，有新任务/停止时被 set
+        volatile LONG       decodeRunning;     // 0 = 停止，1 = 运行
 
         CRITICAL_SECTION    decodeCs;
-        CONDITION_VARIABLE  decodeCv;
         std::deque<DecodeTask> decodeQueue;
 
-        // 渲染队列（解码线程 produce / UI 线程 consume）
+        // 渲染队列
         CRITICAL_SECTION    renderCs;
         std::deque<DecodedFrame> renderQueue;
 
-        // 帧尺寸（独立锁，供鼠标坐标映射）
+        // 帧尺寸
         CRITICAL_SECTION    frameSizeCs;
         int lastFrameWidth;
         int lastFrameHeight;

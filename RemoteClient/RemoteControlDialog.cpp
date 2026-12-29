@@ -23,6 +23,7 @@ CRemoteControlDialog::CRemoteControlController::CRemoteControlController(
     CRemoteControlDialog& _dlg)
     : dlg(_dlg)
     , hDecodeThread(nullptr)
+    , hDecodeEvent(nullptr)
     , decodeRunning(0)
     , lastFrameWidth(0)
     , lastFrameHeight(0)
@@ -30,13 +31,10 @@ CRemoteControlDialog::CRemoteControlController::CRemoteControlController(
     InitializeCriticalSection(&decodeCs);
     InitializeCriticalSection(&renderCs);
     InitializeCriticalSection(&frameSizeCs);
-    InitializeConditionVariable(&decodeCv);
 }
 
 CRemoteControlDialog::CRemoteControlController::~CRemoteControlController()
 {
-    // 正常情况下 dialog 的 OnDestroy 已经调用过 StopDecodeThread，
-    // 这里再做一次防御性收尾，避免遗漏。
     StopDecodeThread();
 
     DeleteCriticalSection(&frameSizeCs);
@@ -47,11 +45,18 @@ CRemoteControlDialog::CRemoteControlController::~CRemoteControlController()
 // =====================================================================
 // 解码线程（Windows API：_beginthreadex + CRITICAL_SECTION + CONDITION_VARIABLE）
 // =====================================================================
-
 bool CRemoteControlDialog::CRemoteControlController::StartDecodeThread()
 {
     if (hDecodeThread != nullptr)
         return true;
+
+    // auto-reset event：每次 Set 只放行一个等待者；解码线程是唯一等待者
+    if (hDecodeEvent == nullptr)
+    {
+        hDecodeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (hDecodeEvent == nullptr)
+            return false;
+    }
 
     InterlockedExchange(&decodeRunning, 1);
     hDecodeThread = (HANDLE)_beginthreadex(
@@ -72,14 +77,13 @@ void CRemoteControlDialog::CRemoteControlController::StopDecodeThread()
         return;
 
     InterlockedExchange(&decodeRunning, 0);
-    WakeAllConditionVariable(&decodeCv);
+    if (hDecodeEvent != nullptr)
+        SetEvent(hDecodeEvent);   // 唤醒等待中的解码线程做退出检查
 
-    // 等待解码线程退出（当前帧解码完成后返回）
     WaitForSingleObject(hDecodeThread, INFINITE);
     CloseHandle(hDecodeThread);
     hDecodeThread = nullptr;
 
-    // 清理残留队列
     EnterCriticalSection(&decodeCs);
     decodeQueue.clear();
     LeaveCriticalSection(&decodeCs);
@@ -98,27 +102,19 @@ unsigned __stdcall CRemoteControlDialog::CRemoteControlController::DecodeThreadP
 
 void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
 {
-    // 解码器由本线程独占，退出时自动析构
     H264Decoder decoder;
+
+    LARGE_INTEGER freq = {};
+    QueryPerformanceFrequency(&freq);
 
     while (InterlockedCompareExchange(&decodeRunning, 1, 1) != 0)
     {
+        // 先从队列取一个任务；队列为空则等待事件
         DecodeTask task;
         bool hasTask = false;
 
         EnterCriticalSection(&decodeCs);
-        // 等待「有任务」或「被要求退出」之一发生
-        while (decodeRunning && decodeQueue.empty())
-        {
-            if (!SleepConditionVariableCS(&decodeCv, &decodeCs, INFINITE))
-            {
-                DWORD err = GetLastError();
-                if (err == ERROR_TIMEOUT)
-                    continue;              // 理论上不会发生（INFINITE）
-                break;                     // 其他错误，跳出等待
-            }
-        }
-        if (decodeRunning && !decodeQueue.empty())
+        if (!decodeQueue.empty())
         {
             task = std::move(decodeQueue.front());
             decodeQueue.pop_front();
@@ -126,17 +122,24 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
         }
         LeaveCriticalSection(&decodeCs);
 
-        if (!decodeRunning)
-            break;
-
         if (!hasTask)
+        {
+            // 队列空：等待事件（有 Enqueue 或 Stop 时被 SetEvent 唤醒）
+            WaitForSingleObject(hDecodeEvent, INFINITE);
             continue;
+        }
 
         if (task.h264Data.empty())
             continue;
 
+        // ---- 计时：decodeFrame ----
+        LARGE_INTEGER t0, t1, t2;
+        QueryPerformanceCounter(&t0);
+
         if (!decoder.decodeFrame(task.h264Data.data(), task.h264Data.size()))
             continue;
+
+        QueryPerformanceCounter(&t1);
 
         int w = decoder.frameWidth();
         int h = decoder.frameHeight();
@@ -154,13 +157,22 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
         if (!decoder.convertFrameToBGRA(frame.bgra.data(), w * 4))
             continue;
 
-        // 记录最新帧尺寸（供鼠标坐标映射使用）
+        QueryPerformanceCounter(&t2);
+
+        // 打印：decode / convert / total 三段耗时
+        const double decodeMs = (t1.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart;
+        const double convertMs = (t2.QuadPart - t1.QuadPart) * 1000.0 / freq.QuadPart;
+        const double totalMs = (t2.QuadPart - t0.QuadPart) * 1000.0 / freq.QuadPart;
+        dbgprintf("decode=%.2f ms, convert=%.2f ms, total=%.2f ms (%dx%d, in=%lld bytes)\n",
+            decodeMs, convertMs, totalMs, w, h, (long long)task.h264Data.size());
+
+        // 记录最新帧尺寸
         EnterCriticalSection(&frameSizeCs);
         lastFrameWidth = w;
         lastFrameHeight = h;
         LeaveCriticalSection(&frameSizeCs);
 
-        // 放入渲染队列（最多 20 帧，旧的丢弃）
+        // 放入渲染队列
         EnterCriticalSection(&renderCs);
         while (renderQueue.size() >= 20)
             renderQueue.pop_front();
@@ -168,7 +180,6 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
         LeaveCriticalSection(&renderCs);
     }
 }
-
 // =====================================================================
 // 任务提交 / 结果获取 / 队列辅助
 // =====================================================================
@@ -181,7 +192,8 @@ void CRemoteControlDialog::CRemoteControlController::EnqueueDecodeTask(DecodeTas
     decodeQueue.push_back(std::move(task));
     LeaveCriticalSection(&decodeCs);
 
-    WakeConditionVariable(&decodeCv);
+    if (hDecodeEvent != nullptr)
+        SetEvent(hDecodeEvent);   // 唤醒解码线程（auto-reset，最多放行一个等待者）
 }
 
 bool CRemoteControlDialog::CRemoteControlController::PopupDecodedFrame(DecodedFrame& out)

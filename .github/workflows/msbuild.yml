@@ -82,13 +82,6 @@ jobs:
       env:
         DXSDK_DIR: ${{ steps.dxsdk.outputs.root }}
       run: |
-        $libArch = if ("${{env.PLATFORM}}" -eq "x64") { "x64" } else { "x86" }
-        $dxInc = "$env:DXSDK_DIR\Include"
-        $dxLib = "$env:DXSDK_DIR\Lib\$libArch"
-
-        if ($env:INCLUDE) { $env:INCLUDE = "$dxInc;$env:INCLUDE" } else { $env:INCLUDE = $dxInc }
-        if ($env:LIB)     { $env:LIB     = "$dxLib;$env:LIB" }     else { $env:LIB     = $dxLib }
-
         msbuild /m `
           /p:Configuration=${{env.BUILD_CONFIGURATION}} `
           /p:Platform=${{env.PLATFORM}} `

@@ -11,9 +11,7 @@ on:
 env:
   SOLUTION_FILE_PATH: .
   BUILD_CONFIGURATION: Release
-  # 根据项目实际平台修改：Win32 或 x64
   PLATFORM: x64
-  # 与 PLATFORM 对应：x64-windows 或 x86-windows
   VCPKG_TRIPLET: x64-windows
 
 permissions:
@@ -41,29 +39,27 @@ jobs:
       run: |
         git clone https://github.com/microsoft/vcpkg.git
         .\vcpkg\bootstrap-vcpkg.bat
-        .\vcpkg\vcpkg.exe integrate install
+        # 让后续所有步骤都能读到 VCPKG_ROOT（MSBuild 的 UseVcpkg 集成需要它）
+        "VCPKG_ROOT=$env:GITHUB_WORKSPACE\vcpkg" >> $env:GITHUB_ENV
 
+    # 项目已启用 manifest 模式（存在 vcpkg.json），不能在命令行指定包名。
+    # 所有依赖（cryptopp、libjpeg-turbo 等）必须写在 vcpkg.json 的 dependencies 数组中。
     - name: Install vcpkg dependencies
       shell: pwsh
       run: |
-        .\vcpkg\vcpkg.exe install `
-          cryptopp:${{env.VCPKG_TRIPLET}} `
-          libjpeg-turbo:${{env.VCPKG_TRIPLET}}
+        .\vcpkg\vcpkg.exe install
 
-    # ---------- DirectX SDK (由 Action 自动处理下载/缓存/路径) ----------
+    # ---------- DirectX SDK ----------
     - name: Setup DirectX SDK (June 2010)
       id: dxsdk
       uses: tinysec/setup-dxsdk@v1
       with:
-        arch: x64        # 与 PLATFORM 保持一致：x64 或 x86
-        # download-url: ""   # 可选：自定义备用下载链接列表，Action 内置微软链接作为兜底
-        # repair-s1023: true # 可选：安装失败时自动处理 S1023 冲突，默认即为 true
+        arch: x64
 
     # ---------- Build ----------
     - name: Build
       shell: pwsh
       env:
-        # 将 Action 解析出的 SDK 根目录暴露给 MSBuild 及项目文件
         DXSDK_DIR: ${{ steps.dxsdk.outputs.root }}
       run: |
         $libArch = if ("${{env.PLATFORM}}" -eq "x64") { "x64" } else { "x86" }
@@ -77,6 +73,7 @@ jobs:
           /p:Configuration=${{env.BUILD_CONFIGURATION}} `
           /p:Platform=${{env.PLATFORM}} `
           /p:UseVcpkg=true `
+          /p:VcpkgRoot="$env:VCPKG_ROOT" `
           /p:DXSDK_DIR="$env:DXSDK_DIR" `
           ${{env.SOLUTION_FILE_PATH}}
 

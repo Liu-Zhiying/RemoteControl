@@ -33,6 +33,9 @@
     <ClCompile Include="ScreenCapture.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
+    <ClCompile Include="GpuYuvConverter.cpp">
+      <Filter>源文件</Filter>
+    </ClCompile>
     <ClCompile Include="ServerHandlers.cpp">
       <Filter>源文件</Filter>
     </ClCompile>
@@ -63,6 +66,9 @@
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="ScreenCapture.h">
+      <Filter>头文件</Filter>
+    </ClInclude>
+    <ClInclude Include="GpuYuvConverter.h">
       <Filter>头文件</Filter>
     </ClInclude>
     <ClInclude Include="ServerHandlers.h">

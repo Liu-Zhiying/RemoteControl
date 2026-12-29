@@ -11,14 +11,104 @@
 #include <d3dx9tex.h>
 #include <algorithm>
 #include <process.h>     // _beginthreadex
+#include <cstdio>
 #include <cstring>
 
-// 显示像素格式切换：
-//   0 = BGRA / RGBA 模式（D3DFMT_A8R8G8B8），默认
+// 显示路径：
+//   REMOTE_CLIENT_USE_GPU=1（默认）：YUV420P/NV12 上传到 D3D9 亮度纹理，
+//       由 pixel shader 在 GPU 上转换成 RGB 并直接渲染到后台缓冲。
+//   REMOTE_CLIENT_USE_GPU=0：关闭 GPU 路径，CPU 转换后上传 BGRA 或 YUY2 表面。
+//   GPU 路径创建/渲染失败时会自动回退到 CPU 路径。
+//
+// CPU 回退路径的像素格式：
+//   0 = BGRA / RGBA 模式（D3DFMT_A8R8G8B8）
 //   1 = YUY2 模式（D3DFMT_YUY2）
-// 也可在 项目属性 -> C/C++ -> 预处理器 中定义 REMOTE_CLIENT_USE_YUY2=1 来覆盖。
+// 也可在 项目属性 -> C/C++ -> 预处理器 中定义这两个宏来覆盖。
+#ifndef REMOTE_CLIENT_USE_GPU
+#define REMOTE_CLIENT_USE_GPU 1
+#endif
 #ifndef REMOTE_CLIENT_USE_YUY2
 #define REMOTE_CLIENT_USE_YUY2 0
+#endif
+
+#if REMOTE_CLIENT_USE_GPU
+// 将解码器输出的 NV12/YUV420P 平面复制到 DecodedFrame。
+// 这里不做色彩空间转换，只做平面拷贝；转换由 D3D9 pixel shader 完成。
+static bool PackYuvFrameForGpu(const AVFrame* f,
+    CRemoteControlDialog::CRemoteControlController::DecodedFrame& frame)
+{
+    if (f == nullptr || f->width <= 0 || f->height <= 0)
+        return false;
+    if ((f->width & 1) || (f->height & 1))
+        return false;
+    if (f->data[0] == nullptr)
+        return false;
+
+    const int w = f->width;
+    const int h = f->height;
+    const AVPixelFormat fmt = (AVPixelFormat)f->format;
+
+    frame.bgra.clear();
+    frame.y.clear();
+    frame.u.clear();
+    frame.v.clear();
+
+    if (fmt == AV_PIX_FMT_NV12)
+    {
+        if (f->data[1] == nullptr ||
+            f->linesize[0] < w || f->linesize[1] < w)
+            return false;
+
+        frame.y.resize((size_t)w * h);
+        frame.u.resize((size_t)w * (h / 2));
+
+        for (int y = 0; y < h; ++y)
+        {
+            memcpy(frame.y.data() + (size_t)y * w,
+                f->data[0] + (size_t)y * f->linesize[0], (size_t)w);
+        }
+        for (int y = 0; y < h / 2; ++y)
+        {
+            memcpy(frame.u.data() + (size_t)y * w,
+                f->data[1] + (size_t)y * f->linesize[1], (size_t)w);
+        }
+
+        frame.format = CRemoteControlDialog::CRemoteControlController::DecodedFrame::FormatNV12;
+        return true;
+    }
+
+    if (fmt == AV_PIX_FMT_YUV420P)
+    {
+        const int cw = w / 2;
+        const int ch = h / 2;
+        if (f->data[1] == nullptr || f->data[2] == nullptr ||
+            f->linesize[0] < w ||
+            f->linesize[1] < cw || f->linesize[2] < cw)
+            return false;
+
+        frame.y.resize((size_t)w * h);
+        frame.u.resize((size_t)cw * ch);
+        frame.v.resize((size_t)cw * ch);
+
+        for (int y = 0; y < h; ++y)
+        {
+            memcpy(frame.y.data() + (size_t)y * w,
+                f->data[0] + (size_t)y * f->linesize[0], (size_t)w);
+        }
+        for (int y = 0; y < ch; ++y)
+        {
+            memcpy(frame.u.data() + (size_t)y * cw,
+                f->data[1] + (size_t)y * f->linesize[1], (size_t)cw);
+            memcpy(frame.v.data() + (size_t)y * cw,
+                f->data[2] + (size_t)y * f->linesize[2], (size_t)cw);
+        }
+
+        frame.format = CRemoteControlDialog::CRemoteControlController::DecodedFrame::FormatI420;
+        return true;
+    }
+
+    return false;
+}
 #endif
 
 IMPLEMENT_DYNAMIC(CRemoteControlDialog, CDialogEx)
@@ -166,15 +256,28 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
         frame.cursorX = task.cursorX;
         frame.cursorY = task.cursorY;
         frame.ms = 0;
-#if REMOTE_CLIENT_USE_YUY2
-        frame.bgra.resize((size_t)w * h * 2);
-        if (!decoder.convertFrameToYUV422(frame.bgra.data(), w * 2))
-            continue;
-#else
-        frame.bgra.resize((size_t)w * h * 4);
-        if (!decoder.convertFrameToBGRA(frame.bgra.data(), w * 4))
-            continue;
+        frame.format = DecodedFrame::FormatBGRA;
+
+        bool gpuPacked = false;
+#if REMOTE_CLIENT_USE_GPU
+        if (InterlockedCompareExchange(&gpuYuvEnabled, 1, 1) != 0)
+            gpuPacked = PackYuvFrameForGpu(decoder.currentFrame(), frame);
 #endif
+
+        if (!gpuPacked)
+        {
+#if REMOTE_CLIENT_USE_YUY2
+            frame.format = DecodedFrame::FormatYUY2;
+            frame.bgra.resize((size_t)w * h * 2);
+            if (!decoder.convertFrameToYUV422(frame.bgra.data(), w * 2))
+                continue;
+#else
+            frame.format = DecodedFrame::FormatBGRA;
+            frame.bgra.resize((size_t)w * h * 4);
+            if (!decoder.convertFrameToBGRA(frame.bgra.data(), w * 4))
+                continue;
+#endif
+        }
 
 
         QueryPerformanceCounter(&t2);
@@ -232,6 +335,55 @@ bool CRemoteControlDialog::CRemoteControlController::PopupDecodedFrame(DecodedFr
     renderQueue.pop_front();
     LeaveCriticalSection(&renderCs);
     return true;
+}
+
+void CRemoteControlDialog::CRemoteControlController::ClearRenderQueue()
+{
+    EnterCriticalSection(&renderCs);
+    renderQueue.clear();
+    LeaveCriticalSection(&renderCs);
+}
+
+bool CRemoteControlDialog::CRemoteControlController::InitGpuRenderer(IDirect3DDevice9* device)
+{
+    const bool ok = gpuYuvRenderer.Init(device);
+    InterlockedExchange(&gpuYuvEnabled, ok ? 1 : 0);
+
+    if (!ok)
+    {
+        dbgprintf("GPU YUV renderer init failed, fallback to CPU conversion\n");
+    }
+
+    return ok;
+}
+
+void CRemoteControlDialog::CRemoteControlController::ReleaseGpuRenderer()
+{
+    InterlockedExchange(&gpuYuvEnabled, 0);
+    gpuYuvRenderer.Release();
+}
+
+bool CRemoteControlDialog::CRemoteControlController::RenderGpuFrame(const DecodedFrame& frame)
+{
+    if (frame.format != DecodedFrame::FormatNV12 &&
+        frame.format != DecodedFrame::FormatI420)
+        return false;
+
+    const bool nv12 = frame.format == DecodedFrame::FormatNV12;
+    if (gpuYuvRenderer.Render(
+        frame.y.data(), frame.u.data(), frame.v.data(),
+        frame.width, frame.height, nv12))
+        return true;
+
+    InterlockedExchange(&gpuYuvEnabled, 0);
+    ClearRenderQueue();
+
+    if (!gpuFallbackLogged)
+    {
+        gpuFallbackLogged = true;
+        dbgprintf("GPU YUV rendering failed, fallback to CPU conversion\n");
+    }
+    return false;
 }
 
 SIZE CRemoteControlDialog::CRemoteControlController::GetFrameSize()
@@ -407,23 +559,18 @@ BOOL CRemoteControlDialog::OnInitDialog()
         SetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE,
             GetWindowLongPtr(this->GetSafeHwnd(), GWL_STYLE) | WS_SIZEBOX);
 
-        // 先启动解码线程
+        // 解码线程可以先启动；在 GPU 渲染器初始化完成之前不要启动网络线程，
+        // 否则解码线程可能按 CPU 路径生成初始帧。
         if (!remoteControlController.StartDecodeThread())
             break;
 
         iStep = 1;
 
-        // 再启动网络线程
-        if (!remoteControlController.InitNetworkThread())
-            break;
-
-        iStep = 2;
-
         pD3d9Obj = Direct3DCreate9(DIRECT3D_VERSION);
         if (pD3d9Obj == NULL)
             break;
 
-        iStep = 3;
+        iStep = 2;
 
         D3DPRESENT_PARAMETERS parameter = {};
         parameter.Windowed = TRUE;
@@ -440,7 +587,7 @@ BOOL CRemoteControlDialog::OnInitDialog()
                 &pDevice)))
             break;
 
-        iStep = 4;
+        iStep = 3;
 
         {
             RECT actualClientRect = {};
@@ -448,6 +595,16 @@ BOOL CRemoteControlDialog::OnInitDialog()
             backBufferWidth = actualClientRect.right - actualClientRect.left;
             backBufferHeight = actualClientRect.bottom - actualClientRect.top;
         }
+
+#if REMOTE_CLIENT_USE_GPU
+        // 先把 GPU YUV 转换器准备好，再启动网络线程；失败则保持 CPU 路径。
+        remoteControlController.InitGpuRenderer(pDevice);
+#endif
+
+        if (!remoteControlController.InitNetworkThread())
+            break;
+
+        iStep = 4;
 
         if (!SetTimer(0, remoteControlController.GetUpdateIneterval(), NULL) ||
             !SetTimer(1, 25, NULL))
@@ -459,9 +616,9 @@ BOOL CRemoteControlDialog::OnInitDialog()
     switch (iStep)
     {
     case 0: this->MessageBox(_T("Decode thread create failed\n"), _T("Error:"), MB_OK); break;
-    case 1: this->MessageBox(_T("Network thread create failed\n"), _T("Error:"), MB_OK); break;
-    case 2: this->MessageBox(_T("DirectX9 object create failed\n"), _T("Error:"), MB_OK); break;
-    case 3: this->MessageBox(_T("DirectX9 device create failed\n"), _T("Error:"), MB_OK); break;
+    case 1: this->MessageBox(_T("DirectX9 object create failed\n"), _T("Error:"), MB_OK); break;
+    case 2: this->MessageBox(_T("DirectX9 device create failed\n"), _T("Error:"), MB_OK); break;
+    case 3: this->MessageBox(_T("Network thread create failed\n"), _T("Error:"), MB_OK); break;
     case 4: this->MessageBox(_T("Create timer failed\n"), _T("Error:"), MB_OK); break;
     default: break;
     }
@@ -477,6 +634,8 @@ void CRemoteControlDialog::OnDestroy()
     // 再停解码线程（等待当前帧解码完成）
     remoteControlController.StopDecodeThread();
 
+    remoteControlController.ReleaseGpuRenderer();
+
     if (pDevice != NULL) { pDevice->Release(); pDevice = NULL; }
     if (pD3d9Obj != NULL) { pD3d9Obj->Release(); pD3d9Obj = NULL; }
 }
@@ -488,6 +647,9 @@ bool CRemoteControlDialog::ResetDevice(int width, int height)
 
     if (width == backBufferWidth && height == backBufferHeight)
         return true;
+
+    // GPU 路径的纹理/像素着色器属于 default pool，Reset 前必须释放。
+    remoteControlController.ReleaseGpuRenderer();
 
     // 窗口客户区尺寸变化后，后台缓冲必须同步调整。
     // 否则 Present 会把旧尺寸的后台缓冲硬缩放到客户区，画面比例/清晰度异常，
@@ -520,6 +682,11 @@ bool CRemoteControlDialog::ResetDevice(int width, int height)
 
     backBufferWidth = width;
     backBufferHeight = height;
+
+#if REMOTE_CLIENT_USE_GPU
+    remoteControlController.InitGpuRenderer(pDevice);
+#endif
+
     return true;
 }
 
@@ -561,43 +728,63 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
         if (remoteControlController.PopupDecodedFrame(frame) &&
             frame.width > 0 && frame.height > 0)
         {
-            IDirect3DSurface9* pSurface = nullptr;
-#if REMOTE_CLIENT_USE_YUY2
-            const D3DFORMAT surfaceFormat = D3DFMT_YUY2;
-            const int srcPitch = frame.width * 2;
-#else
-            const D3DFORMAT surfaceFormat = D3DFMT_A8R8G8B8;
-            const int srcPitch = frame.width * 4;
-#endif
-            if (SUCCEEDED(pDevice->CreateOffscreenPlainSurface(
-                frame.width, frame.height,
-                surfaceFormat, D3DPOOL_DEFAULT, &pSurface, NULL)))
-            {
-                D3DLOCKED_RECT lockRectInfo = {};
-                if (SUCCEEDED(pSurface->LockRect(&lockRectInfo, NULL, 0)))
-                {
-                    const uint8_t* src = frame.bgra.data();
-                    uint8_t* dst = static_cast<uint8_t*>(lockRectInfo.pBits);
-                    for (int y = 0; y < frame.height; ++y)
-                    {
-                        memcpy(dst + (size_t)y * lockRectInfo.Pitch,
-                            src + (size_t)y * srcPitch,
-                            srcPitch);
-                    }
-                    pSurface->UnlockRect();
+            bool gpuHandled = false;
 
-                    IDirect3DSurface9* pBackSurface = NULL;
-                    if (!FAILED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackSurface)))
+#if REMOTE_CLIENT_USE_GPU
+            if (frame.format == CRemoteControlController::DecodedFrame::FormatNV12 ||
+                frame.format == CRemoteControlController::DecodedFrame::FormatI420)
+            {
+                gpuHandled = true;
+
+                if (remoteControlController.RenderGpuFrame(frame))
+                {
+                    pDevice->Present(NULL, NULL, NULL, NULL);
+                }
+            }
+#endif
+
+            if (!gpuHandled)
+            {
+                const bool isYuy2 =
+                    frame.format == CRemoteControlController::DecodedFrame::FormatYUY2;
+
+                if (frame.format == CRemoteControlController::DecodedFrame::FormatBGRA || isYuy2)
+                {
+                    const D3DFORMAT surfaceFormat = isYuy2 ? D3DFMT_YUY2 : D3DFMT_A8R8G8B8;
+                    const int srcPitch = isYuy2 ? frame.width * 2 : frame.width * 4;
+
+                    IDirect3DSurface9* pSurface = nullptr;
+                    if (SUCCEEDED(pDevice->CreateOffscreenPlainSurface(
+                        frame.width, frame.height,
+                        surfaceFormat, D3DPOOL_DEFAULT, &pSurface, NULL)))
                     {
-                        RECT sourceRect = { 0, 0, frame.width, frame.height };
-                        // 整帧拉伸铺满整个后台缓冲（窗口客户区），不要留黑边。
-                        if (!FAILED(pDevice->StretchRect(pSurface, &sourceRect,
-                            pBackSurface, NULL, D3DTEXF_LINEAR)))
-                            pDevice->Present(NULL, NULL, NULL, NULL);
-                        pBackSurface->Release();
+                        D3DLOCKED_RECT lockRectInfo = {};
+                        if (SUCCEEDED(pSurface->LockRect(&lockRectInfo, NULL, 0)))
+                        {
+                            const uint8_t* src = frame.bgra.data();
+                            uint8_t* dst = static_cast<uint8_t*>(lockRectInfo.pBits);
+                            for (int y = 0; y < frame.height; ++y)
+                            {
+                                memcpy(dst + (size_t)y * lockRectInfo.Pitch,
+                                    src + (size_t)y * srcPitch,
+                                    srcPitch);
+                            }
+                            pSurface->UnlockRect();
+
+                            IDirect3DSurface9* pBackSurface = NULL;
+                            if (!FAILED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackSurface)))
+                            {
+                                RECT sourceRect = { 0, 0, frame.width, frame.height };
+                                // 整帧拉伸铺满整个后台缓冲（窗口客户区），不要留黑边。
+                                if (!FAILED(pDevice->StretchRect(pSurface, &sourceRect,
+                                    pBackSurface, NULL, D3DTEXF_LINEAR)))
+                                    pDevice->Present(NULL, NULL, NULL, NULL);
+                                pBackSurface->Release();
+                            }
+                        }
+                        pSurface->Release();
                     }
                 }
-                pSurface->Release();
             }
         }
         break;

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <Import Project="..\packages\vcpkg.D.vcpkg.1.0.0\build\native\vcpkg.D.vcpkg.props" Condition="Exists('..\packages\vcpkg.D.vcpkg.1.0.0\build\native\vcpkg.D.vcpkg.props')" />
   <ItemGroup Label="ProjectConfigurations">
@@ -184,12 +184,14 @@
     <ClCompile Include="main.cpp" />
     <ClCompile Include="Protocols.cpp" />
     <ClCompile Include="ScreenCapture.cpp" />
+    <ClCompile Include="GpuYuvConverter.cpp" />
     <ClCompile Include="ApplicationInit.cpp" />
     <ClCompile Include="ServerHandlers.cpp" />
     <ClCompile Include="Utils.cpp" />
     <ClCompile Include="WinInfo.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="GpuYuvConverter.h" />
     <ClInclude Include="Config.h" />
     <ClInclude Include="Crc.h" />
     <ClInclude Include="DateTime.h" />

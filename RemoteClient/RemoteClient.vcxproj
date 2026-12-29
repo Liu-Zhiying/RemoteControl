@@ -211,6 +211,7 @@
     <ClInclude Include="FileNetTransOperationDialog.h" />
     <ClInclude Include="ControllerBase.h" />
     <ClInclude Include="ClientExt.h" />
+    <ClInclude Include="D3D9YuvRenderer.h" />
     <ClInclude Include="H264Decoder.h" />
     <ClInclude Include="PasswordDialog.h" />
     <ClInclude Include="RemoteControlDialog.h" />
@@ -236,6 +237,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ControllerBase.cpp" />
+    <ClCompile Include="D3D9YuvRenderer.cpp" />
     <ClCompile Include="FileNetTransOperationThread.cpp" />
     <ClCompile Include="FileNetTransOperationDialog.cpp" />
     <ClCompile Include="ClientExt.cpp" />

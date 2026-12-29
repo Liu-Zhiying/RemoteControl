@@ -117,6 +117,9 @@ static bool tryOpenEncoder(const AVCodec* codec, int w, int h,
 
 void ScreenCapture::releaseEncoder()
 {
+    gpuConverter.Release();
+    gpuConvertReady = false;
+    gpuConvertFailedLogged = false;
     if (pSwsCtx != NULL) { sws_freeContext(pSwsCtx); pSwsCtx = NULL; }
     if (pPacket != NULL) { av_packet_free(&pPacket); pPacket = NULL; }
     if (pFrame != NULL) { av_frame_free(&pFrame);    pFrame = NULL; }
@@ -196,6 +199,16 @@ bool ScreenCapture::initEncoder(int width, int height)
             encWidth, encHeight, chosenFmt,
             SWS_AREA, nullptr, nullptr, nullptr);
         if (pSwsCtx == nullptr) { releaseEncoder(); continue; }
+
+        gpuConvertReady = gpuConverter.Init(pDevice, pContext);
+        if (gpuConvertReady)
+        {
+            dbgprintf("GPU YUV converter enabled\n");
+        }
+        else
+        {
+            dbgprintf("GPU YUV converter unavailable, using CPU sws\n");
+        }
 
         activeEncoderName = cand.name;
         dbgprintf("encoder selected: %s pix_fmt=%d %dx%d\n",
@@ -472,7 +485,22 @@ void ScreenCapture::drawCursorToMapped(uint8_t* dst, int pitch,
 bool ScreenCapture::scaleMappedToFrame(const uint8_t* data, int pitch,
     int width, int height)
 {
-    if (pSwsCtx == nullptr || pFrame == nullptr) return false;
+    if (pFrame == nullptr) return false;
+
+    if (gpuConvertReady)
+    {
+        if (gpuConverter.Convert(data, pitch, width, height, pFrame))
+            return true;
+
+        gpuConvertReady = false;
+        if (!gpuConvertFailedLogged)
+        {
+            gpuConvertFailedLogged = true;
+            dbgprintf("GPU YUV conversion failed, fall back to CPU sws\n");
+        }
+    }
+
+    if (pSwsCtx == nullptr) return false;
     if (av_frame_make_writable(pFrame) < 0) return false;
 
     const uint8_t* srcData[4] = { data, NULL, NULL, NULL };

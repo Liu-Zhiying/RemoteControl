@@ -3,6 +3,7 @@
 #include "ControllerBase.h"
 #include <d3dx9tex.h>
 #include <d3d9.h>
+#include "D3D9YuvRenderer.h"
 #include <deque>
 #include <vector>
 
@@ -67,7 +68,20 @@ public:
             int height;
             int cursorX;
             int cursorY;
-            std::vector<uint8_t> bgra;
+
+            enum PixelFormat
+            {
+                FormatBGRA = 0,
+                FormatYUY2 = 1,
+                FormatNV12 = 2,
+                FormatI420 = 3,
+            };
+
+            PixelFormat format = FormatBGRA;
+            std::vector<uint8_t> bgra;   // CPU 路径：BGRA/YUY2
+            std::vector<uint8_t> y;      // GPU 路径：Y 平面
+            std::vector<uint8_t> u;      // GPU 路径：NV12 的 UV 平面，或 I420 的 U 平面
+            std::vector<uint8_t> v;      // GPU 路径：I420 的 V 平面
             UINT ms;
         };
 
@@ -79,6 +93,15 @@ public:
 
         void EnqueueDecodeTask(DecodeTask&& task);
         bool PopupDecodedFrame(DecodedFrame& out);
+        void ClearRenderQueue();
+
+        bool InitGpuRenderer(IDirect3DDevice9* device);
+        void ReleaseGpuRenderer();
+        bool RenderGpuFrame(const DecodedFrame& frame);
+
+        // 1 = 解码线程输出 YUV 平面，交给 D3D9 pixel shader 转换；
+        // 0 = CPU 转换后输出 BGRA/YUY2。
+        volatile LONG gpuYuvEnabled = 0;
 
         SIZE GetFrameSize();
         void UpdateFrameTime();
@@ -110,6 +133,9 @@ public:
         CRITICAL_SECTION    frameSizeCs;
         int lastFrameWidth;
         int lastFrameHeight;
+
+        D3D9YuvRenderer gpuYuvRenderer;
+        bool gpuFallbackLogged = false;
     } remoteControlController;
 
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);

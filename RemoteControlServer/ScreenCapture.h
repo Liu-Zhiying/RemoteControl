@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <vector>
 #include "Protocols.h"
+#include "GpuYuvConverter.h"
 
 struct AVCodecContext;
 struct AVFrame;
@@ -31,6 +32,9 @@ class ScreenCapture
     int encHeight;
     int64_t nextPts;
     const char* activeEncoderName;   // 当前使用的编码器名，便于日志
+    GpuYuvConverter gpuConverter;
+    bool gpuConvertReady;
+    bool gpuConvertFailedLogged;
 
     ScreenCapture()
         : pDirectXObj(NULL)
@@ -46,6 +50,8 @@ class ScreenCapture
         , encHeight(0)
         , nextPts(0)
         , activeEncoderName(NULL)
+        , gpuConvertReady(false)
+        , gpuConvertFailedLogged(false)
     {
     }
 

@@ -9,6 +9,7 @@
 #include <vector>
 #include <algorithm>
 #include <cstring>
+#include "Server Files/dbgprint.h"
 
 #if defined(_M_X64) || defined(__SSE2__)
 #include <emmintrin.h>
@@ -257,7 +258,7 @@ public:
             AVBufferRef* hwDev = nullptr;
             if (av_hwdevice_ctx_create(&hwDev, cfg.device_type, nullptr, nullptr, 0) < 0)
             {
-                fprintf(stderr, "hwdevice create failed: type=%d\n", cfg.device_type);
+                dbgprintf("hwdevice create failed: type=%d\n", cfg.device_type);
                 continue;
             }
 
@@ -281,7 +282,7 @@ public:
             {
                 char errbuf[AV_ERROR_MAX_STRING_SIZE] = { 0 };
                 av_strerror(ret, errbuf, sizeof errbuf);
-                fprintf(stderr, "hw open failed: type=%d (%s)\n", cfg.device_type, errbuf);
+                dbgprintf("hw open failed: type=%d (%s)\n", cfg.device_type, errbuf);
                 hwPixFmt = AV_PIX_FMT_NONE;
                 avcodec_free_context(&c);
                 av_buffer_unref(&hwDev);
@@ -299,7 +300,7 @@ public:
                 return false;
             }
 
-            fprintf(stderr, "H264 decoder: hardware type=%d, pix_fmt=%d\n",
+            dbgprintf("H264 decoder: hardware type=%d, pix_fmt=%d\n",
                 cfg.device_type, (int)cfg.pix_fmt);
             return true;
         }
@@ -327,7 +328,7 @@ public:
             return false;
         }
 
-        fprintf(stderr, "H264 decoder: software\n");
+        dbgprintf("H264 decoder: software\n");
         return true;
     }
 

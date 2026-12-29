@@ -3,140 +3,123 @@
 #include "ControllerBase.h"
 #include <d3dx9tex.h>
 #include <d3d9.h>
-#include <list>
+#include <deque>
+#include <vector>
 
-class H264Decoder;   // 定义在 H264Decoder.h，仅在 .cpp 中 include
-
-// CRemoteControlDialog 对话框
+class H264Decoder;   // 仅在 .cpp 中 include，在解码线程里创建
 
 class CRemoteControlDialog : public CDialogEx
 {
-	DECLARE_DYNAMIC(CRemoteControlDialog)
+    DECLARE_DYNAMIC(CRemoteControlDialog)
 
 public:
-	CRemoteControlDialog(CWnd* pParent = nullptr);   // 标准构造函数
-	virtual ~CRemoteControlDialog();
+    CRemoteControlDialog(CWnd* pParent = nullptr);
+    virtual ~CRemoteControlDialog();
 
-	// 对话框数据
 #ifdef AFX_DESIGN_TIME
-	enum { IDD = IDD_REMOTECTRL_DIALOG };
+    enum { IDD = IDD_REMOTECTRL_DIALOG };
 #endif
 
 protected:
-	virtual void DoDataExchange(CDataExchange* pDX);    // DDX/DDV 支持
-	virtual BOOL OnInitDialog();
-
-	DECLARE_MESSAGE_MAP()
+    virtual void DoDataExchange(CDataExchange* pDX);
+    virtual BOOL OnInitDialog();
+    DECLARE_MESSAGE_MAP()
 
 private:
-	IDirect3D9* pD3d9Obj;
-	IDirect3DDevice9* pDevice;
-	H264Decoder* pH264Decoder;
+    IDirect3D9* pD3d9Obj;
+    IDirect3DDevice9* pDevice;
 
-	bool lButtonSetLast;
-	bool rButtonSetLast;
-	bool mButtonSetLast;
+    bool lButtonSetLast;
+    bool rButtonSetLast;
+    bool mButtonSetLast;
 
-	afx_msg LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam);
-	afx_msg LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam);
-	afx_msg void OnDestroy();
-	afx_msg void OnTimer(UINT_PTR nIDEvent);
-	afx_msg void OnMouseMove(UINT nFlags, CPoint point);
-
-	void OnMouseButtonStatusChange(UINT nFlags, CPoint point);
+    afx_msg LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam);
+    afx_msg void OnDestroy();
+    afx_msg void OnTimer(UINT_PTR nIDEvent);
+    afx_msg void OnMouseMove(UINT nFlags, CPoint point);
+    void OnMouseButtonStatusChange(UINT nFlags, CPoint point);
 
 public:
+    class CRemoteControlController : public CControllerBase
+    {
+    public:
+        CRemoteControlController(CRemoteControlDialog& _dlg);
+        ~CRemoteControlController();
 
-	class CRemoteControlController : public CControllerBase
-	{
-	public:
-		CRemoteControlController(CRemoteControlDialog& _dlg) : dlg(_dlg) {};
-		struct FrameInfo
-		{
-			INT width;
-			INT height;
-			INT cursorX;
-			INT cursorY;
-			UINT ms;
-			IDirect3DSurface9* pSurface;
-		};
-		void InsertNewFrame(FrameInfo& info)
-		{
-			buffer.push_back(info);
-			if (buffer.size() > 20)
-			{
-				FrameInfo frameInfo = buffer.back();
-				frameInfo.pSurface->Release();
-				buffer.pop_back();
-			}
-		}
-		bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
-		FrameInfo PopupFrame()
-		{
-			FrameInfo info = {};
-			info.pSurface = NULL;
-			if (buffer.size())
-			{
-				info = buffer.front();
-				buffer.pop_front();
-			}
-			return info;
-		}
-		void ClearTimeoutFrame()
-		{
-			auto case_func = [](FrameInfo& info) {
-				return info.ms > 200;
-				};
+        struct DecodeTask
+        {
+            std::vector<uint8_t> h264Data;   // 网络收到的 H.264 裸流
+            int width;
+            int height;
+            int cursorX;
+            int cursorY;
+        };
 
-			for (FrameInfo& info : buffer)
-			{
-				if (case_func(info) && info.pSurface != NULL)
-					info.pSurface->Release();
-			}
+        struct DecodedFrame
+        {
+            int width;
+            int height;
+            int cursorX;
+            int cursorY;
+            std::vector<uint8_t> bgra;       // width * height * 4，BGRA
+            UINT ms;                         // 用于超时淘汰
+        };
 
-			buffer.remove_if(case_func);
-		}
-		void UpdateFrameTime()
-		{
-			for (FrameInfo& info : buffer)
-				info.ms += 10;
-		}
-		SIZE GetFrameSize()
-		{
-			if (buffer.size() != 0)
-				return { buffer.begin()->width, buffer.begin()->height };
-			else
-				return {};
-		}
-		DWORD GetUpdateIneterval() { return 10; }
-		~CRemoteControlController()
-		{
-			for (FrameInfo& info : buffer)
-			{
-				if (info.pSurface != NULL)
-					info.pSurface->Release();
-			}
-		}
+        bool InitNetworkThread() { return CControllerBase::InitNetworkThread(dlg); }
+        DWORD GetUpdateIneterval() { return 10; }
 
-		virtual LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam) override;
-		virtual LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam) override;
+        // ---- 解码线程 ----
+        bool StartDecodeThread();
+        void StopDecodeThread();
 
-	private:
-		std::list<FrameInfo> buffer;
-		CRemoteControlDialog& dlg;
-	} remoteControlController;
+        // ---- 任务提交 / 结果获取 ----
+        void EnqueueDecodeTask(DecodeTask&& task);
+        bool PopupDecodedFrame(DecodedFrame& out);
 
-	afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
-	afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
-	afx_msg void OnMButtonDown(UINT nFlags, CPoint point);
-	afx_msg void OnMButtonUp(UINT nFlags, CPoint point);
-	afx_msg void OnRButtonUp(UINT nFlags, CPoint point);
-	afx_msg void OnRButtonDown(UINT nFlags, CPoint point);
-	afx_msg void OnLButtonDblClk(UINT nFlags, CPoint point);
-	afx_msg void OnMButtonDblClk(UINT nFlags, CPoint point);
-	afx_msg void OnXButtonDblClk(UINT nFlags, UINT nButton, CPoint point);
-	afx_msg void OnChar(UINT nChar, UINT nRepCnt, UINT nFlags);
-	virtual BOOL PreTranslateMessage(MSG* pMsg);
-	afx_msg void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
-	afx_msg void OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags);
+        // ---- 帧尺寸 / 队列时间 ----
+        SIZE GetFrameSize();
+        void UpdateFrameTime();
+        void ClearTimeoutFrame();
+
+        virtual LRESULT OnThreadReady(WPARAM wParam, LPARAM lParam) override;
+        virtual LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam) override;
+
+    private:
+        static unsigned __stdcall DecodeThreadProc(void* param);
+        void DecodeThreadMain();
+
+        CRemoteControlDialog& dlg;
+
+        // 解码线程
+        HANDLE              hDecodeThread;
+        volatile LONG       decodeRunning;   // 0 = 停止，1 = 运行
+
+        CRITICAL_SECTION    decodeCs;
+        CONDITION_VARIABLE  decodeCv;
+        std::deque<DecodeTask> decodeQueue;
+
+        // 渲染队列（解码线程 produce / UI 线程 consume）
+        CRITICAL_SECTION    renderCs;
+        std::deque<DecodedFrame> renderQueue;
+
+        // 帧尺寸（独立锁，供鼠标坐标映射）
+        CRITICAL_SECTION    frameSizeCs;
+        int lastFrameWidth;
+        int lastFrameHeight;
+    } remoteControlController;
+
+    afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
+    afx_msg void OnLButtonUp(UINT nFlags, CPoint point);
+    afx_msg void OnMButtonDown(UINT nFlags, CPoint point);
+    afx_msg void OnMButtonUp(UINT nFlags, CPoint point);
+    afx_msg void OnRButtonUp(UINT nFlags, CPoint point);
+    afx_msg void OnRButtonDown(UINT nFlags, CPoint point);
+    afx_msg void OnLButtonDblClk(UINT nFlags, CPoint point);
+    afx_msg void OnMButtonDblClk(UINT nFlags, CPoint point);
+    afx_msg void OnXButtonDblClk(UINT nFlags, UINT nButton, CPoint point);
+    afx_msg void OnChar(UINT nChar, UINT nRepCnt, UINT nFlags);
+    virtual BOOL PreTranslateMessage(MSG* pMsg);
+    afx_msg void OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags);
+    afx_msg void OnKeyUp(UINT nChar, UINT nRepCnt, UINT nFlags);
 };

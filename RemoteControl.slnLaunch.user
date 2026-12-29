@@ -3,8 +3,8 @@
     "Name": "New Profile",
     "Projects": [
       {
-        "Path": "RemoteControlServer\\RemoteControlServer.vcxproj",
-        "Action": "StartWithoutDebugging"
+        "Path": "RemoteControlServer_DXGI\\RemoteControlServerr_DXGI.vcxproj",
+        "Action": "Start"
       },
       {
         "Path": "RemoteClient\\RemoteClient.vcxproj",

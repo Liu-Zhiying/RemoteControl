@@ -1,11 +1,13 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.6.33815.320
+# Visual Studio Version 18
+VisualStudioVersion = 18.13.12514.329 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RemoteControlServer", "RemoteControlServer\RemoteControlServer.vcxproj", "{187829A2-0B7A-44DD-AB69-34826A856204}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RemoteClient", "RemoteClient\RemoteClient.vcxproj", "{34066951-456C-4A76-A420-0E83F64EE537}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "RemoteControlServerr_DXGI", "RemoteControlServer_DXGI\RemoteControlServerr_DXGI.vcxproj", "{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -41,6 +43,18 @@ Global
 		{34066951-456C-4A76-A420-0E83F64EE537}.Release|x64.Build.0 = Release|x64
 		{34066951-456C-4A76-A420-0E83F64EE537}.Release|x86.ActiveCfg = Release|Win32
 		{34066951-456C-4A76-A420-0E83F64EE537}.Release|x86.Build.0 = Release|Win32
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|ARM64.ActiveCfg = Debug|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|ARM64.Build.0 = Debug|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|x64.ActiveCfg = Debug|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|x64.Build.0 = Debug|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|x86.ActiveCfg = Debug|Win32
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Debug|x86.Build.0 = Debug|Win32
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|ARM64.ActiveCfg = Release|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|ARM64.Build.0 = Release|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|x64.ActiveCfg = Release|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|x64.Build.0 = Release|x64
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|x86.ActiveCfg = Release|Win32
+		{C43BEBCB-A043-4BE4-BA0F-67F32A7B672C}.Release|x86.Build.0 = Release|Win32
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -3,11 +3,11 @@
     "Name": "New Profile",
     "Projects": [
       {
-        "Path": "RemoteControlServer_DXGI\\RemoteControlServerr_DXGI.vcxproj",
+        "Path": "RemoteClient\\RemoteClient.vcxproj",
         "Action": "Start"
       },
       {
-        "Path": "RemoteClient\\RemoteClient.vcxproj",
+        "Path": "RemoteControlServer_DXGI\\RemoteControlServer_DXGI.vcxproj",
         "Action": "Start"
       }
     ]

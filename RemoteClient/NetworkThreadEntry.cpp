@@ -20,7 +20,7 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 	PostMessage((HWND)param, WM_THREADNOTIFY, THREAD_READY_MSGLOOP, NULL);
 
 	FD_SET statusSet = {};
-	const timeval timeout = {};
+	timeval timeout = {};
 	MessageReadHelper msgRecver;
 	Message* recvMsg = CREATE_EMPTY_MESSAGE();
 	msgRecver.initMessage(*recvMsg);
@@ -36,6 +36,7 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 		{
 			FD_ZERO(&statusSet);
 			FD_SET(clientSock, &statusSet);
+			timeout = { 0, 20000 };
 
 			while (select((int)clientSock + 1, &statusSet, NULL, NULL, &timeout) > 0
 				&& FD_ISSET(clientSock, &statusSet))
@@ -56,8 +57,11 @@ unsigned WINAPI NetworkThreadEtry(void* param)
 					msgRecver.initMessage(*recvMsg);
 				}
 			}
+
 			FD_ZERO(&statusSet);
 			FD_SET(clientSock, &statusSet);
+			timeout = {};
+
 			if (select((int)clientSock + 1, NULL, NULL, &statusSet, &timeout) > 0
 				&& FD_ISSET(clientSock, &statusSet))
 				failed = true;

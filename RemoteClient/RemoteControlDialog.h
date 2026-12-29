@@ -37,8 +37,13 @@ private:
     afx_msg LRESULT OnMessageRecv(WPARAM wParam, LPARAM lParam);
     afx_msg void OnDestroy();
     afx_msg void OnTimer(UINT_PTR nIDEvent);
+    afx_msg void OnSize(UINT nType, int cx, int cy);
     afx_msg void OnMouseMove(UINT nFlags, CPoint point);
     void OnMouseButtonStatusChange(UINT nFlags, CPoint point);
+
+    int backBufferWidth;
+    int backBufferHeight;
+    bool ResetDevice(int width, int height);
 
 public:
     class CRemoteControlController : public CControllerBase
@@ -92,6 +97,7 @@ public:
         HANDLE              hDecodeThread;
         HANDLE              hDecodeEvent;      // auto-reset event，有新任务/停止时被 set
         volatile LONG       decodeRunning;     // 0 = 停止，1 = 运行
+        volatile LONG       decodeNeedKeyframe; // 解码队列丢帧后，需等下一个关键帧
 
         CRITICAL_SECTION    decodeCs;
         std::deque<DecodeTask> decodeQueue;

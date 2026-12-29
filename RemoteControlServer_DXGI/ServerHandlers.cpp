@@ -792,6 +792,8 @@ bool ClientSocket::DealRemoteControlRequest(Message& msg, SOCKET clientSock, HAN
 
 					if (!WriteAMessage(writer, msg, pInfo->clientSock))
 						break;
+
+					Sleep(0);
 				}
 
 				return 0;

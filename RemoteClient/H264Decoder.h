@@ -10,6 +10,13 @@
 #include <algorithm>
 #include <cstring>
 
+#if defined(_M_X64) || defined(__SSE2__)
+#include <emmintrin.h>
+#define H264_FAST_YUY2_SSE2 1
+#else
+#define H264_FAST_YUY2_SSE2 0
+#endif
+
 extern "C"
 {
 #include <libavcodec/avcodec.h>
@@ -18,11 +25,111 @@ extern "C"
 #include <libswscale/swscale.h>
 }
 
-// 如已集成 libyuv，在项目里定义 H264DECODER_USE_LIBYUV
-// 例如：项目属性 → C/C++ → 预处理器 → 添加 H264DECODER_USE_LIBYUV
-#ifdef H264DECODER_USE_LIBYUV
-#include <libyuv.h>
+// NV12 / YUV420P 转 YUY2 的快速路径。
+// 这类转换只是色度重排，不需要 sws_scale 做色彩空间运算；
+// 硬件解码输出的 NV12 会走这里，CPU 占用只相当于一次内存拷贝。
+namespace H264FastConvert
+{
+    inline bool NV12ToYUY2(const AVFrame* f, void* dst, int dstPitch)
+    {
+        if (f == nullptr || dst == nullptr) return false;
+        const int w = f->width;
+        const int h = f->height;
+        if (w <= 0 || h <= 0 || (w & 1) || dstPitch < w * 2) return false;
+
+        const uint8_t* yPlane  = f->data[0];
+        const uint8_t* uvPlane = f->data[1];
+        const int yStride  = f->linesize[0];
+        const int uvStride = f->linesize[1];
+        if (yPlane == nullptr || uvPlane == nullptr ||
+            yStride < w || uvStride < w)
+            return false;
+
+        uint8_t* out = static_cast<uint8_t*>(dst);
+        for (int y = 0; y < h; ++y)
+        {
+            const uint8_t* yRow  = yPlane + (size_t)y * yStride;
+            const uint8_t* uvRow = uvPlane + (size_t)(y >> 1) * uvStride;
+            uint8_t* d = out + (size_t)y * dstPitch;
+
+            int x = 0;
+#if H264_FAST_YUY2_SSE2
+            for (; x + 16 <= w; x += 16)
+            {
+                const __m128i yv = _mm_loadu_si128(
+                    reinterpret_cast<const __m128i*>(yRow + x));
+                const __m128i uvv = _mm_loadu_si128(
+                    reinterpret_cast<const __m128i*>(uvRow + x));
+                const __m128i lo = _mm_unpacklo_epi8(yv, uvv);
+                const __m128i hi = _mm_unpackhi_epi8(yv, uvv);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(d + x * 2), lo);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(d + x * 2 + 16), hi);
+            }
 #endif
+            for (; x < w; x += 2)
+            {
+                d[x * 2 + 0] = yRow[x];
+                d[x * 2 + 1] = uvRow[x];
+                d[x * 2 + 2] = yRow[x + 1];
+                d[x * 2 + 3] = uvRow[x + 1];
+            }
+        }
+        return true;
+    }
+
+    inline bool I420ToYUY2(const AVFrame* f, void* dst, int dstPitch)
+    {
+        if (f == nullptr || dst == nullptr) return false;
+        const int w = f->width;
+        const int h = f->height;
+        if (w <= 0 || h <= 0 || (w & 1) || dstPitch < w * 2) return false;
+
+        const uint8_t* yPlane = f->data[0];
+        const uint8_t* uPlane = f->data[1];
+        const uint8_t* vPlane = f->data[2];
+        const int yStride = f->linesize[0];
+        const int uStride = f->linesize[1];
+        const int vStride = f->linesize[2];
+        if (yPlane == nullptr || uPlane == nullptr || vPlane == nullptr ||
+            yStride < w || uStride < w / 2 || vStride < w / 2)
+            return false;
+
+        uint8_t* out = static_cast<uint8_t*>(dst);
+        for (int y = 0; y < h; ++y)
+        {
+            const uint8_t* yRow = yPlane + (size_t)y * yStride;
+            const uint8_t* uRow = uPlane + (size_t)(y >> 1) * uStride;
+            const uint8_t* vRow = vPlane + (size_t)(y >> 1) * vStride;
+            uint8_t* d = out + (size_t)y * dstPitch;
+
+            int x = 0;
+#if H264_FAST_YUY2_SSE2
+            for (; x + 16 <= w; x += 16)
+            {
+                const __m128i yv = _mm_loadu_si128(
+                    reinterpret_cast<const __m128i*>(yRow + x));
+                const __m128i u8 = _mm_loadl_epi64(
+                    reinterpret_cast<const __m128i*>(uRow + (x >> 1)));
+                const __m128i v8 = _mm_loadl_epi64(
+                    reinterpret_cast<const __m128i*>(vRow + (x >> 1)));
+                const __m128i uv = _mm_unpacklo_epi8(u8, v8);
+                const __m128i lo = _mm_unpacklo_epi8(yv, uv);
+                const __m128i hi = _mm_unpackhi_epi8(yv, uv);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(d + x * 2), lo);
+                _mm_storeu_si128(reinterpret_cast<__m128i*>(d + x * 2 + 16), hi);
+            }
+#endif
+            for (; x < w; x += 2)
+            {
+                d[x * 2 + 0] = yRow[x];
+                d[x * 2 + 1] = uRow[x >> 1];
+                d[x * 2 + 2] = yRow[x + 1];
+                d[x * 2 + 3] = vRow[x >> 1];
+            }
+        }
+        return true;
+    }
+}
 
 class H264Decoder
 {
@@ -37,6 +144,7 @@ class H264Decoder
 
     int srcW = 0, srcH = 0;
     AVPixelFormat srcFmt = AV_PIX_FMT_NONE;
+    bool awaitingKeyframe = true;
 
     static AVPixelFormat get_hw_format(AVCodecContext* c,
         const AVPixelFormat* pix_fmts)
@@ -48,6 +156,42 @@ class H264Decoder
                 return *p;
         }
         return pix_fmts[0];
+    }
+
+    // 简单的 Annex-B NAL 扫描：遇到 IDR (nal_unit_type == 5) 即视为关键帧。
+    static bool isKeyframePacket(const uint8_t* data, size_t len)
+    {
+        if (data == nullptr || len < 4)
+            return false;
+
+        size_t i = 0;
+        while (i + 3 < len)
+        {
+            if (data[i] == 0 && data[i + 1] == 0)
+            {
+                size_t nalStart = 0;
+                if (data[i + 2] == 1)
+                    nalStart = i + 3;
+                else if (i + 3 < len && data[i + 2] == 0 && data[i + 3] == 1)
+                    nalStart = i + 4;
+                else
+                {
+                    ++i;
+                    continue;
+                }
+
+                if (nalStart >= len)
+                    return false;
+                if ((data[nalStart] & 0x1F) == 5)
+                    return true;
+                i = nalStart + 1;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+        return false;
     }
 
 public:
@@ -66,7 +210,11 @@ public:
         if (hwDeviceCtx != nullptr) { av_buffer_unref(&hwDeviceCtx); hwDeviceCtx = nullptr; }
         if (ctx != nullptr) { avcodec_free_context(&ctx); ctx = nullptr; }
         hwPixFmt = AV_PIX_FMT_NONE;
+        awaitingKeyframe = true;
     }
+
+    // 遇到丢帧/队列溢出等连续性问题时调用，之后丢弃非关键帧直到下一个 IDR。
+    void RequireKeyframe() { awaitingKeyframe = true; }
 
     bool open()
     {
@@ -188,7 +336,9 @@ public:
         if (!open())
             return false;
 
-        avcodec_flush_buffers(ctx);
+        // 非关键帧依赖前面的参考帧；解码器刚打开或发生丢帧后必须等下一个 IDR。
+        if (awaitingKeyframe && !isKeyframePacket(data, len))
+            return false;
 
         av_packet_unref(pkt);
         pkt->data = const_cast<uint8_t*>(data);
@@ -206,6 +356,8 @@ public:
             close();
             return false;
         }
+
+        awaitingKeyframe = false;
 
         if (hwPixFmt != AV_PIX_FMT_NONE && frame->format == hwPixFmt)
         {
@@ -232,31 +384,6 @@ public:
         if (f == nullptr || dst == nullptr)
             return false;
 
-#ifdef H264DECODER_USE_LIBYUV
-        // libyuv 快速路径：NV12 / I420 → ARGB（内存序 BGRA，对应 D3DFMT_A8R8G8B8）
-        if (f->format == AV_PIX_FMT_NV12)
-        {
-            libyuv::NV12ToARGB(
-                f->data[0], f->linesize[0],
-                f->data[1], f->linesize[1],
-                static_cast<uint8_t*>(dst), dstPitch,
-                f->width, f->height);
-            return true;
-        }
-        if (f->format == AV_PIX_FMT_YUV420P)
-        {
-            libyuv::I420ToARGB(
-                f->data[0], f->linesize[0],
-                f->data[1], f->linesize[1],
-                f->data[2], f->linesize[2],
-                static_cast<uint8_t*>(dst), dstPitch,
-                f->width, f->height);
-            return true;
-        }
-
-#else
-
-        // swscale 回退（非 libyuv 格式，或未启用 libyuv 构建）
         int w = f->width, h = f->height;
         if (sws == nullptr || srcW != w || srcH != h || srcFmt != (AVPixelFormat)f->format)
         {
@@ -272,7 +399,48 @@ public:
         uint8_t* dstData[4] = { static_cast<uint8_t*>(dst), nullptr, nullptr, nullptr };
         int dstLinesize[4] = { dstPitch, 0, 0, 0 };
         return sws_scale(sws, f->data, f->linesize, 0, h, dstData, dstLinesize) == h;
+    }
 
-#endif
+    bool convertFrameToYUV422(void* dst, int dstPitch)
+    {
+        AVFrame* f = currentFrame();
+        if (f == nullptr || dst == nullptr) return false;
+
+        int w = f->width, h = f->height;
+        if (w <= 0 || h <= 0) return false;
+        if (dstPitch < w * 2) return false;              // 新增
+        if (f->data[0] == nullptr) return false;          // 新增
+
+        // 同格式直接拷贝（新增快速路径）
+        if ((AVPixelFormat)f->format == AV_PIX_FMT_YUYV422) {
+            for (int y = 0; y < h; ++y)
+                memcpy(static_cast<uint8_t*>(dst) + y * dstPitch,
+                    f->data[0] + y * f->linesize[0], w * 2);
+            return true;
+        }
+
+        // 硬件解码常见输出 NV12；软件解码常见输出 YUV420P。
+        // 转到 YUY2 只是色度重排，直接做，不经过 sws_scale。
+        if ((AVPixelFormat)f->format == AV_PIX_FMT_NV12 &&
+            H264FastConvert::NV12ToYUY2(f, dst, dstPitch))
+            return true;
+        if ((AVPixelFormat)f->format == AV_PIX_FMT_YUV420P &&
+            H264FastConvert::I420ToYUY2(f, dst, dstPitch))
+            return true;
+
+        if (sws == nullptr || srcW != w || srcH != h ||
+            srcFmt != (AVPixelFormat)f->format)
+        {
+            if (sws) { sws_freeContext(sws); sws = nullptr; }  // 显式置空
+            sws = sws_getContext(w, h, (AVPixelFormat)f->format,
+                w, h, AV_PIX_FMT_YUYV422,
+                SWS_BILINEAR, nullptr, nullptr, nullptr);  // 或保持 POINT
+            if (sws == nullptr) return false;
+            srcW = w; srcH = h; srcFmt = (AVPixelFormat)f->format;
+        }
+
+        uint8_t* dstData[4] = { static_cast<uint8_t*>(dst), nullptr, nullptr, nullptr };
+        int dstLinesize[4] = { dstPitch, 0, 0, 0 };
+        return sws_scale(sws, f->data, f->linesize, 0, h, dstData, dstLinesize) == h;
     }
 };

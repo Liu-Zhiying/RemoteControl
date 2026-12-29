@@ -13,6 +13,14 @@
 #include <process.h>     // _beginthreadex
 #include <cstring>
 
+// 显示像素格式切换：
+//   0 = BGRA / RGBA 模式（D3DFMT_A8R8G8B8），默认
+//   1 = YUY2 模式（D3DFMT_YUY2）
+// 也可在 项目属性 -> C/C++ -> 预处理器 中定义 REMOTE_CLIENT_USE_YUY2=1 来覆盖。
+#ifndef REMOTE_CLIENT_USE_YUY2
+#define REMOTE_CLIENT_USE_YUY2 0
+#endif
+
 IMPLEMENT_DYNAMIC(CRemoteControlDialog, CDialogEx)
 
 // =====================================================================
@@ -25,6 +33,7 @@ CRemoteControlDialog::CRemoteControlController::CRemoteControlController(
     , hDecodeThread(nullptr)
     , hDecodeEvent(nullptr)
     , decodeRunning(0)
+    , decodeNeedKeyframe(0)
     , lastFrameWidth(0)
     , lastFrameHeight(0)
 {
@@ -59,6 +68,7 @@ bool CRemoteControlDialog::CRemoteControlController::StartDecodeThread()
     }
 
     InterlockedExchange(&decodeRunning, 1);
+    InterlockedExchange(&decodeNeedKeyframe, 0);
     hDecodeThread = (HANDLE)_beginthreadex(
         nullptr, 0,
         &CRemoteControlController::DecodeThreadProc,
@@ -129,6 +139,10 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
             continue;
         }
 
+        // 队列溢出时丢过帧，参考帧链可能断了；丢弃非关键帧直到下一个 IDR。
+        if (InterlockedExchange(&decodeNeedKeyframe, 0) != 0)
+            decoder.RequireKeyframe();
+
         if (task.h264Data.empty())
             continue;
 
@@ -152,10 +166,16 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
         frame.cursorX = task.cursorX;
         frame.cursorY = task.cursorY;
         frame.ms = 0;
+#if REMOTE_CLIENT_USE_YUY2
+        frame.bgra.resize((size_t)w * h * 2);
+        if (!decoder.convertFrameToYUV422(frame.bgra.data(), w * 2))
+            continue;
+#else
         frame.bgra.resize((size_t)w * h * 4);
-
         if (!decoder.convertFrameToBGRA(frame.bgra.data(), w * 4))
             continue;
+#endif
+
 
         QueryPerformanceCounter(&t2);
 
@@ -187,8 +207,12 @@ void CRemoteControlDialog::CRemoteControlController::DecodeThreadMain()
 void CRemoteControlDialog::CRemoteControlController::EnqueueDecodeTask(DecodeTask&& task)
 {
     EnterCriticalSection(&decodeCs);
-    while (decodeQueue.size() >= 20)
-        decodeQueue.pop_front();
+    if (decodeQueue.size() >= 20)
+    {
+        // 关键的参考帧可能被丢掉，后续 P 帧无法正确解码；清空队列并等待下一个 IDR。
+        decodeQueue.clear();
+        InterlockedExchange(&decodeNeedKeyframe, 1);
+    }
     decodeQueue.push_back(std::move(task));
     LeaveCriticalSection(&decodeCs);
 
@@ -323,6 +347,8 @@ CRemoteControlDialog::CRemoteControlDialog(CWnd* pParent /*=nullptr*/)
     , lButtonSetLast(false)
     , rButtonSetLast(false)
     , mButtonSetLast(false)
+    , backBufferWidth(0)
+    , backBufferHeight(0)
     , remoteControlController(*this)
 {
 }
@@ -339,6 +365,7 @@ void CRemoteControlDialog::DoDataExchange(CDataExchange* pDX)
 BEGIN_MESSAGE_MAP(CRemoteControlDialog, CDialogEx)
     ON_WM_DESTROY()
     ON_WM_TIMER()
+    ON_WM_SIZE()
     ON_MESSAGE(WM_THREADNOTIFY, OnThreadReady)
     ON_MESSAGE(WM_RECVMSG, OnMessageRecv)
     ON_WM_MOUSEMOVE()
@@ -402,7 +429,9 @@ BOOL CRemoteControlDialog::OnInitDialog()
         parameter.Windowed = TRUE;
         parameter.SwapEffect = D3DSWAPEFFECT_DISCARD;
         parameter.Flags = 0;
-        parameter.MultiSampleType = D3DMULTISAMPLE_2_SAMPLES;
+        // 2x MSAA 后台缓冲 + YUY2 离屏表面 StretchRect 时，部分驱动只呈现画面上半部分。
+        // 这里只是 2D 视频呈现，不需要 MSAA；ResetDevice 中必须保持同样设置。
+        parameter.MultiSampleType = D3DMULTISAMPLE_NONE;
         parameter.hDeviceWindow = *this;
         if (FAILED(pD3d9Obj->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL,
             *this, D3DCREATE_HARDWARE_VERTEXPROCESSING, &parameter,
@@ -412,6 +441,13 @@ BOOL CRemoteControlDialog::OnInitDialog()
             break;
 
         iStep = 4;
+
+        {
+            RECT actualClientRect = {};
+            GetClientRect(&actualClientRect);
+            backBufferWidth = actualClientRect.right - actualClientRect.left;
+            backBufferHeight = actualClientRect.bottom - actualClientRect.top;
+        }
 
         if (!SetTimer(0, remoteControlController.GetUpdateIneterval(), NULL) ||
             !SetTimer(1, 25, NULL))
@@ -445,6 +481,58 @@ void CRemoteControlDialog::OnDestroy()
     if (pD3d9Obj != NULL) { pD3d9Obj->Release(); pD3d9Obj = NULL; }
 }
 
+bool CRemoteControlDialog::ResetDevice(int width, int height)
+{
+    if (pDevice == NULL || width <= 0 || height <= 0)
+        return false;
+
+    if (width == backBufferWidth && height == backBufferHeight)
+        return true;
+
+    // 窗口客户区尺寸变化后，后台缓冲必须同步调整。
+    // 否则 Present 会把旧尺寸的后台缓冲硬缩放到客户区，画面比例/清晰度异常，
+    // 与原帧坐标对应的鼠标映射也会出现偏差。
+    D3DPRESENT_PARAMETERS parameter = {};
+    parameter.Windowed = TRUE;
+    parameter.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    parameter.Flags = 0;
+    parameter.MultiSampleType = D3DMULTISAMPLE_NONE;
+    parameter.hDeviceWindow = GetSafeHwnd();
+    parameter.BackBufferWidth = (UINT)width;
+    parameter.BackBufferHeight = (UINT)height;
+
+    HRESULT hr = pDevice->Reset(&parameter);
+    if (FAILED(hr))
+    {
+        static HRESULT lastLoggedHr = S_OK;
+        if (hr != lastLoggedHr)
+        {
+            dbgprintf("ResetDevice(%dx%d) failed: 0x%08X\n",
+                width, height, (unsigned)hr);
+            lastLoggedHr = hr;
+        }
+
+        // 设备丢失时后台缓冲尺寸未知，置 0 让后续 OnTimer 继续尝试 Reset
+        backBufferWidth = 0;
+        backBufferHeight = 0;
+        return false;
+    }
+
+    backBufferWidth = width;
+    backBufferHeight = height;
+    return true;
+}
+
+void CRemoteControlDialog::OnSize(UINT nType, int cx, int cy)
+{
+    CDialogEx::OnSize(nType, cx, cy);
+
+    if (nType == SIZE_MINIMIZED || cx <= 0 || cy <= 0)
+        return;
+
+    ResetDevice(cx, cy);
+}
+
 // =====================================================================
 // Timer
 // =====================================================================
@@ -460,6 +548,13 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
     }
     case 1:
     {
+        // 若 WM_SIZE 时设备处于丢失状态，或客户区尺寸与后台缓冲不一致，这里再补一次
+        {
+            RECT clientRect = {};
+            GetClientRect(&clientRect);
+            ResetDevice(clientRect.right - clientRect.left, clientRect.bottom - clientRect.top);
+        }
+
         remoteControlController.ClearTimeoutFrame();
 
         CRemoteControlController::DecodedFrame frame;
@@ -467,14 +562,20 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
             frame.width > 0 && frame.height > 0)
         {
             IDirect3DSurface9* pSurface = nullptr;
+#if REMOTE_CLIENT_USE_YUY2
+            const D3DFORMAT surfaceFormat = D3DFMT_YUY2;
+            const int srcPitch = frame.width * 2;
+#else
+            const D3DFORMAT surfaceFormat = D3DFMT_A8R8G8B8;
+            const int srcPitch = frame.width * 4;
+#endif
             if (SUCCEEDED(pDevice->CreateOffscreenPlainSurface(
                 frame.width, frame.height,
-                D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &pSurface, NULL)))
+                surfaceFormat, D3DPOOL_DEFAULT, &pSurface, NULL)))
             {
                 D3DLOCKED_RECT lockRectInfo = {};
                 if (SUCCEEDED(pSurface->LockRect(&lockRectInfo, NULL, 0)))
                 {
-                    const int srcPitch = frame.width * 4;
                     const uint8_t* src = frame.bgra.data();
                     uint8_t* dst = static_cast<uint8_t*>(lockRectInfo.pBits);
                     for (int y = 0; y < frame.height; ++y)
@@ -489,6 +590,7 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
                     if (!FAILED(pDevice->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackSurface)))
                     {
                         RECT sourceRect = { 0, 0, frame.width, frame.height };
+                        // 整帧拉伸铺满整个后台缓冲（窗口客户区），不要留黑边。
                         if (!FAILED(pDevice->StretchRect(pSurface, &sourceRect,
                             pBackSurface, NULL, D3DTEXF_LINEAR)))
                             pDevice->Present(NULL, NULL, NULL, NULL);
@@ -533,7 +635,8 @@ void CRemoteControlDialog::OnMouseMove(UINT nFlags, CPoint point)
     SIZE clientSize = { clientRect.right - clientRect.left, clientRect.bottom - clientRect.top };
     SIZE frameSize = remoteControlController.GetFrameSize();
 
-    if (frameSize.cx == 0 && frameSize.cy == 0)
+    if (frameSize.cx <= 0 || frameSize.cy <= 0 ||
+        clientSize.cx <= 0 || clientSize.cy <= 0)
         return CDialogEx::OnMouseMove(nFlags, point);
 
     double xPercent = (double)point.x / (double)clientSize.cx;

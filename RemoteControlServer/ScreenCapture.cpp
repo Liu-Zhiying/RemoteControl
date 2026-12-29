@@ -416,7 +416,8 @@ bool ScreenCapture::encodeFrameToH264(std::vector<uint8_t>& out)
         return false;
 
     pFrame->pts = nextPts++;
-    pFrame->pict_type = AV_PICTURE_TYPE_I;
+    // Let the encoder choose I/P frames according to gop_size/keyint_min.
+    pFrame->pict_type = AV_PICTURE_TYPE_NONE;
 
     int ret = avcodec_send_frame(pCodecCtx, pFrame);
     if (ret < 0)

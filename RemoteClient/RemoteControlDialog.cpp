@@ -607,7 +607,7 @@ BOOL CRemoteControlDialog::OnInitDialog()
         iStep = 4;
 
         if (!SetTimer(0, remoteControlController.GetUpdateIneterval(), NULL) ||
-            !SetTimer(1, 25, NULL))
+            !SetTimer(1, 10, NULL))
             break;
 
         return TRUE;
@@ -715,6 +715,20 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
     }
     case 1:
     {
+#ifdef _DEBUG
+        // 只统计 timer 1（nIDEvent == 1）的每秒执行次数。
+        static LARGE_INTEGER s_freq = {};
+        static LARGE_INTEGER s_last = {};
+        static int s_timer1Execs = 0;
+        static int s_presents = 0;
+        if (s_freq.QuadPart == 0)
+        {
+            QueryPerformanceFrequency(&s_freq);
+            QueryPerformanceCounter(&s_last);
+        }
+        ++s_timer1Execs;
+#endif
+
         // 若 WM_SIZE 时设备处于丢失状态，或客户区尺寸与后台缓冲不一致，这里再补一次
         {
             RECT clientRect = {};
@@ -738,7 +752,12 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
 
                 if (remoteControlController.RenderGpuFrame(frame))
                 {
-                    pDevice->Present(NULL, NULL, NULL, NULL);
+                    if (SUCCEEDED(pDevice->Present(NULL, NULL, NULL, NULL)))
+                    {
+#ifdef _DEBUG
+                        ++s_presents;
+#endif
+                    }
                 }
             }
 #endif
@@ -778,7 +797,14 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
                                 // 整帧拉伸铺满整个后台缓冲（窗口客户区），不要留黑边。
                                 if (!FAILED(pDevice->StretchRect(pSurface, &sourceRect,
                                     pBackSurface, NULL, D3DTEXF_LINEAR)))
-                                    pDevice->Present(NULL, NULL, NULL, NULL);
+                                {
+                                    if (SUCCEEDED(pDevice->Present(NULL, NULL, NULL, NULL)))
+                                    {
+#ifdef _DEBUG
+                                        ++s_presents;
+#endif
+                                    }
+                                }
                                 pBackSurface->Release();
                             }
                         }
@@ -787,6 +813,29 @@ void CRemoteControlDialog::OnTimer(UINT_PTR nIDEvent)
                 }
             }
         }
+#ifdef _DEBUG
+        {
+            LARGE_INTEGER now = {};
+            QueryPerformanceCounter(&now);
+            if (s_freq.QuadPart > 0)
+            {
+                const LONGLONG elapsed = now.QuadPart - s_last.QuadPart;
+                if (elapsed >= s_freq.QuadPart)
+                {
+                    // 每秒执行次数 = 执行次数 × 计数器频率 / 实际经过的计数器 tick 数。
+                    const LONGLONG execPerSecond =
+                        (LONGLONG)s_timer1Execs * s_freq.QuadPart / elapsed;
+                    const LONGLONG presentPerSecond =
+                        (LONGLONG)s_presents * s_freq.QuadPart / elapsed;
+                    dbgprintf("timer1 exec/s=%lld present/s=%lld\n",
+                        execPerSecond, presentPerSecond);
+                    s_timer1Execs = 0;
+                    s_presents = 0;
+                    s_last = now;
+                }
+            }
+        }
+#endif
         break;
     }
     default:

@@ -7,6 +7,12 @@
 
 #pragma comment(lib, "d3dcompiler.lib")
 
+// 0: 单 pass 直接把 YUV 渲染到后台缓冲，由纹理线性采样完成缩放（默认，优先帧率）。
+// 1: 恢复两段式渲染（源分辨率 RT + 16-tap bicubic），画质更好但 GPU 开销高。
+#ifndef REMOTE_CLIENT_D3D9_BICUBIC
+#define REMOTE_CLIENT_D3D9_BICUBIC 0
+#endif
+
 D3D9YuvRenderer::~D3D9YuvRenderer()
 {
     Release();
@@ -140,8 +146,10 @@ bool D3D9YuvRenderer::CompileShaders()
         return false;
     }
 
+#if REMOTE_CLIENT_D3D9_BICUBIC
     // 可选的 bicubic 缩放着色器；不支持 ps_3_0 时回退到 StretchRect 线性过滤。
     m_shaderScale = CompileShader(m_device, kShaderScale, "yuv_scale", "ps_3_0");
+#endif
     return true;
 }
 
@@ -585,37 +593,55 @@ bool D3D9YuvRenderer::Render(const uint8_t* y, const uint8_t* uv, const uint8_t*
     if (!Upload(y, uv, v, width, height, nv12))
         return false;
 
-    if (!EnsureSourceTarget(width, height))
-        return false;
-
     IDirect3DSurface9* oldRT = nullptr;
     if (FAILED(m_device->GetRenderTarget(0, &oldRT)) || oldRT == nullptr)
         return false;
 
-    bool ok = false;
-    if (SUCCEEDED(m_device->SetRenderTarget(0, m_sourceSurface)))
+    D3DSURFACE_DESC oldDesc = {};
+    if (FAILED(oldRT->GetDesc(&oldDesc)) ||
+        oldDesc.Width == 0 || oldDesc.Height == 0)
     {
-        // 先在源分辨率下做 YUV->RGB（1:1，避免纹理采样缩放），
-        // 再用 bicubic 着色器缩放到后台缓冲；着色器不可用时退回 StretchRect。
-        if (Draw(width, height, nv12) &&
-            SUCCEEDED(m_device->SetRenderTarget(0, oldRT)))
+        oldRT->Release();
+        return false;
+    }
+
+    bool ok = false;
+
+#if REMOTE_CLIENT_D3D9_BICUBIC
+    if (oldDesc.Width != (UINT)width || oldDesc.Height != (UINT)height)
+    {
+        // 高质量路径：源分辨率 YUV->RGB，再用 bicubic 缩放到后台缓冲。
+        if (EnsureSourceTarget(width, height) &&
+            SUCCEEDED(m_device->SetRenderTarget(0, m_sourceSurface)))
         {
-            D3DSURFACE_DESC oldDesc = {};
-            if (m_shaderScale != nullptr &&
-                SUCCEEDED(oldRT->GetDesc(&oldDesc)) &&
-                DrawScaled((int)oldDesc.Width, (int)oldDesc.Height))
+            if (Draw(width, height, nv12) &&
+                SUCCEEDED(m_device->SetRenderTarget(0, oldRT)))
             {
-                ok = true;
-            }
-            else
-            {
-                RECT src = { 0, 0, width, height };
-                if (SUCCEEDED(m_device->StretchRect(
-                    m_sourceSurface, &src, oldRT, nullptr, D3DTEXF_LINEAR)))
+                if (m_shaderScale != nullptr &&
+                    DrawScaled((int)oldDesc.Width, (int)oldDesc.Height))
+                {
                     ok = true;
+                }
+                else
+                {
+                    RECT src = { 0, 0, width, height };
+                    if (SUCCEEDED(m_device->StretchRect(
+                        m_sourceSurface, &src, oldRT, nullptr, D3DTEXF_LINEAR)))
+                        ok = true;
+                }
             }
         }
     }
+    else
+    {
+        if (Draw((int)oldDesc.Width, (int)oldDesc.Height, nv12))
+            ok = true;
+    }
+#else
+    // 优先帧率：单 pass 直接渲染到后台缓冲，由纹理线性采样完成缩放。
+    if (Draw((int)oldDesc.Width, (int)oldDesc.Height, nv12))
+        ok = true;
+#endif
 
     // 无论成功失败都恢复调用方原来的 render target。
     m_device->SetRenderTarget(0, oldRT);
